@@ -82,15 +82,19 @@ carries σ_a,eff = √(σ_a² + g²·P_θθ) — attitude uncertainty rotating a
 | `<log>_traj.csv` | `kalman.py trajectory` | NED position/velocity, smoothed h, σ_p/σ_v, σ_a,eff |
 | `<log>_events.csv` | `kalman.py events` | launch/apogee/deploy/landing times |
 | `plots/` PNGs | `plot_flight.py` | every channel vs KF altitude + compulsory altitude-time + overview sheet |
-| `<log>_dataset.npz` | `nn_dataset.py` | `X_env_seq [T,C_env]` atmosphere inputs, labels `y_alt` (exact, m) + `y_band` (50 m class), `X_win_env [N,C_env,W]` windows + `X_seq`/`X_seq_raw` (all 63 channels), `mu`/`std`, chronological splits — **every §2 raw channel (incl. lat/lon/health/seq) and every per-sample §3 quantity** |
-| `<log>_flat.csv` / `_metadata.json` | `nn_dataset.py` | flat table for pandas / channel order, stats, coverage, phase legend |
+| `<log>_dataset.npz` | `nn_dataset.py` | `X_input_seq [T,C_in]` hypothesis inputs (altitude, temperature, pressure, humidity, solar radiation), label `y_o3` (ppb) + `y_o3_n`, `X_win_inputs [N,C_in,W]` input windows + `X_seq`/`X_seq_raw` (all 63 channels), `mu`/`std`/`o3_mu`/`o3_sd`, chronological splits — **every §2 raw channel (incl. lat/lon/health/seq) and every per-sample §3 quantity** |
+| `<log>_flat.csv` / `_metadata.json` | `nn_dataset.py` | flat table for pandas / channel order, input groups, hypothesis, stats, coverage, splits |
 | `<log>_{profile,radiation,dh,lapse,oscillation,wind}.csv` | `nn_dataset.py` | the binned §3 tables, co-located so one folder trains everything |
 
-NN dataset conventions (documented in the metadata JSON): the model input
-is the atmospheric composition (14 environment-science channels; pressure
-excluded as a leak — it is an altimeter) and the labels are **altitude**,
-both exact (`y_alt`, metres, from the KF-smoothed h) and banded (`y_band`,
-50 m classification classes); channels-first windows `[N, C, W]` (transpose
+NN dataset conventions (documented in the metadata JSON): the model inputs
+are the five hypothesis variables — **altitude** (`h_smooth`, the KF-smoothed
+estimate), **temperature** (`temp_c`), **pressure** (`pressure_hpa`),
+**humidity** (`rh_pct`) and **solar radiation** (`uv_index`, `uv_raw`,
+`ir_counts`, `full_counts`, `lux`) — and the regression label is **ozone
+concentration** (`y_o3`, ppb, from the logged O3-B4 channel); `y_o3_n` is the
+z-scored target. CO₂, ionising radiation (`rad_cps`), battery/health/sequence
+and the inertial/attitude/trajectory channels are excluded because they are
+not part of the hypothesis. Channels-first windows `[N, C, W]` (transpose
 for TF/Keras), z-score normalisation with stats shipped in the file,
 chronological train/val/test split before windowing (no leakage).
 

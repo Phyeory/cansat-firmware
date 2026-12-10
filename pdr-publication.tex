@@ -1,0 +1,1468 @@
+
+%=====================================================================
+% ESA CanSat PDR -- compact two-column publication layout
+% Original technical content retained; layout and float handling revised.
+%=====================================================================
+\documentclass[9pt,twocolumn,a4paper]{article}
+
+% ---------- page geometry ----------
+\usepackage[
+  a4paper,
+  top=0.45in,bottom=0.48in,
+  left=0.52in,right=0.52in,
+  columnsep=0.18in,
+  headsep=0.06in,footskip=0.22in
+]{geometry}
+
+% ---------- fonts and core packages ----------
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{dblfloatfix}
+\usepackage{adjustbox}
+\usepackage{listings}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage[font=footnotesize,labelfont=bf,skip=2pt]{caption}
+\usepackage{subcaption}
+\usepackage{etoolbox}
+\usepackage{siunitx}
+\usepackage{multirow}
+\usepackage[
+  colorlinks=true,
+  citecolor=blue!55!black,
+  linkcolor=blue!55!black,
+  urlcolor=blue!55!black
+]{hyperref}
+
+% ---------- compact global spacing ----------
+\setlength{\parindent}{0.9em}
+\setlength{\parskip}{0pt}
+\setlength{\abovedisplayskip}{3pt}
+\setlength{\belowdisplayskip}{3pt}
+\setlength{\abovedisplayshortskip}{1.5pt}
+\setlength{\belowdisplayshortskip}{1.5pt}
+\setlength{\jot}{2pt}
+
+\setlist{nosep,leftmargin=1.2em,topsep=1pt,itemsep=0pt,parsep=0pt}
+\setlist[enumerate]{label=\arabic*.,leftmargin=1.4em}
+
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{0.94}
+\setlength{\floatsep}{5pt}
+\setlength{\textfloatsep}{6pt}
+\setlength{\intextsep}{5pt}
+\setlength{\dblfloatsep}{5pt}
+\setlength{\dbltextfloatsep}{6pt}
+\setlength{\abovecaptionskip}{2pt}
+\setlength{\belowcaptionskip}{0pt}
+\setlength{\columnsep}{0.18in}
+
+\captionsetup{font=footnotesize,labelfont=bf,skip=2pt}
+\AtBeginDocument{\fontsize{9}{10.4}\selectfont}
+\raggedbottom
+
+% ---------- section heading spacing ----------
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}%
+  {-5pt}{2.5pt}%
+  {\normalfont\fontsize{10.5}{12}\selectfont\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}%
+  {-3.5pt}{1.5pt}%
+  {\normalfont\fontsize{9.4}{10.8}\selectfont\bfseries}}
+\renewcommand\paragraph{\@startsection{paragraph}{4}{\z@}%
+  {-2.5pt}{1pt}%
+  {\normalfont\fontsize{9}{10.4}\selectfont\bfseries}}
+\makeatother
+
+% ---------- code listings ----------
+\definecolor{codebg}{RGB}{247,248,250}
+\definecolor{codeframe}{RGB}{210,215,222}
+\definecolor{codekeyword}{RGB}{35,75,145}
+\definecolor{codecomment}{RGB}{105,115,125}
+\definecolor{codestring}{RGB}{35,115,85}
+\definecolor{codenumber}{RGB}{135,142,150}
+
+\lstdefinestyle{professional}{
+    basicstyle=\ttfamily\fontsize{6.2}{7.0}\selectfont,
+    backgroundcolor=\color{codebg},
+    frame=single,
+    rulecolor=\color{codeframe},
+    framerule=0.35pt,
+    framesep=2pt,
+    numbers=left,
+    numberstyle=\tiny\color{codenumber},
+    numbersep=3pt,
+    keywordstyle=\color{codekeyword}\bfseries,
+    commentstyle=\color{codecomment}\itshape,
+    stringstyle=\color{codestring},
+    showstringspaces=false,
+    keepspaces=true,
+    extendedchars=true,
+    literate={²}{{\textsuperscript{2}}}1,
+    columns=fullflexible,
+    tabsize=4,
+    breaklines=true,
+    breakatwhitespace=false,
+    breakautoindent=true,
+    breakindent=0.8em,
+    postbreak=\mbox{\textcolor{codecomment}{$\hookrightarrow$}\space},
+    xleftmargin=1.1em,
+    xrightmargin=0pt,
+    framexleftmargin=0.8em,
+    aboveskip=2pt,
+    belowskip=2pt
+}
+
+% ---------- URL line breaking ----------
+\makeatletter
+\g@addto@macro{\UrlBreaks}{\do\/\do\-\do\.\do\:\do\?\do\&\do\=\do\+\do\_}
+\makeatother
+\Urlmuskip=0mu plus 1mu\relax
+
+% ---------- unit and symbol macros ----------
+\newcommand{\kg}{\ensuremath{\;\mathrm{kg}}}
+\newcommand{\g}{\ensuremath{\;\mathrm{g}}}
+\newcommand{\ms}{\ensuremath{\;\mathrm{m\,s^{-1}}}}
+\newcommand{\mm}{\ensuremath{\;\mathrm{mm}}}
+\newcommand{\cm}{\ensuremath{\;\mathrm{cm}}}
+\newcommand{\cD}{C_D}
+\newcommand{\cds}{C_D S}
+
+% ---------- image handling ----------
+\graphicspath{{./}{images/}}
+
+\newcommand{\figph}[1]{%
+  \fbox{%
+    \begin{minipage}[c][1.5cm][c]{%
+      \dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
+      \centering\ttfamily\scriptsize\color{codecomment}#1
+    \end{minipage}}}
+
+% Images cannot exceed the available width or 0.38 of text height.
+\newcommand{\incimg}[2][width=\linewidth]{%
+  \IfFileExists{#2}{%
+    \includegraphics[#1,height=0.38\textheight,keepaspectratio]{#2}%
+  }{%
+    \figph{#2}%
+  }%
+}
+
+% Wide images for two-column figures.
+\newcommand{\incimgwide}[2][width=0.88\textwidth]{%
+  \IfFileExists{#2}{%
+    \includegraphics[#1,height=0.48\textheight,keepaspectratio]{#2}%
+  }{%
+    \figph{#2}%
+  }%
+}
+
+% ---------- float placement ----------
+\setcounter{topnumber}{4}
+\setcounter{bottomnumber}{3}
+\setcounter{totalnumber}{5}
+\setcounter{dbltopnumber}{2}
+\renewcommand{\topfraction}{0.95}
+\renewcommand{\bottomfraction}{0.80}
+\renewcommand{\textfraction}{0.04}
+\renewcommand{\floatpagefraction}{0.80}
+\renewcommand{\dbltopfraction}{0.95}
+\renewcommand{\dblfloatpagefraction}{0.80}
+
+% ---------- title ----------
+\title{\vspace{-1.4em}\fontsize{15}{17}\selectfont\bfseries Proposal for ESA CanSat PDR}
+\author{\fontsize{8.5}{10}\selectfont {Brighton College, Atratus Aerospace}}
+\date{\fontsize{8.5}{10}\selectfont November 2026}
+
+\begin{document}
+\maketitle
+\thispagestyle{empty}
+
+%=====================================================================
+\section{Team \& Mission}
+
+\subsection{Team Roles and Distribution}
+To ensure effective development and integration of the CanSat system, we
+assigned each of our six team members an engineering discipline. Student 1 is
+the mechanical engineer who carries out analytic calculations based on
+numerical results and simulations based on evidence presented from relevant
+literature. Student 2 is the aerospace engineer who evaluated the benefits and
+limitations for parachute design and designed the spring ejection system for
+the parachute, as well as ensuring all ideas are appropriately cited and
+attributed to their original authors. Student 3 is the structural and
+systems engineer and is responsible for all the high level descriptions of the
+CanSat (CAD and Blender), as well as designing the layout of internal and
+external structures. Student 4 is the electrical engineer who designed our custom
+PCB and selects the sensors and electronics to facilitate the measurements
+required for our primary and secondary mission. Student 5 is the software
+engineer who developed the active and passive computational scripts of the can
+when descending and in offline mode respectively. Student 6 provided cross disciplinary assistance when necessary and oversaw deadline management to ensure that there was a sufficient time buffers.
+
+\subsection{Gaps \& External supports}
+After evaluating the potential gaps that the skill our team member have, we have identified some problems and their corresponding solutions. The following enumerates demonstrates the gaps and solutions.
+\begin{enumerate}
+    \item Student 1: analytical work needs to be verified with physical testing.
+    \item \textbf{Solution}: The design technology technician books the impact rig for two sessions before CDR.
+    \item Student 2: no means of measuring deployment reliability or anchor strength in-house.
+    \item \textbf{Solution}:  calibrated force gauge and rig time through the design technology department
+    \item Student 3:  the servo locking components require metal printing, which the team cannot do.
+    \item \textbf{Solution}: metal components are ordered from an external print service; the plastic structure continues on the school / robotics printers -- as we collaborated with the school robotics team in return for our charity.
+    \item Student 4: no vector network analyser or RF test equipment.
+    \item \textbf{Solution}: RF performance is validated by the range test instead.
+    \item Student 5: machine-learning experience extends to linear regression and random forest.
+    \item \textbf{Solution}: Guidance and support is received from our computing teachers.
+    \item Student 6: no formal systems-engineering training.
+    \item \textbf{Solution}: Support received from other team members and directed to assist on different tasks.
+\end{enumerate}Furthermore, our team also received a 50 pound external financial support from our school, which is significantly impactful for our financial management.
+
+%---------------------------------------------------------------------
+\subsection{Primary and Secondary Mission}
+According to the CanSat Preliminary Design Review outline
+\cite{cansat-pdr}, the primary mission of our CanSat is to measure the key
+parameters of air temperature and air pressure.
+
+To achieve this, we used a Bosch BMP581 barometer (coded over SPI) and a
+Sensirion SHT45 humidity and temperature sensor (coded over I$^2$C)
+\cite{bmp581,sht45}.
+
+Our secondary mission was inspired by the Venera missions by the Soviets to
+explore the atmosphere of Venus, developing on our primary mission and taking
+measurements of parameters such as humidity, VOC concentration, carbon monoxide and hydrogen, cosmic radiation and solar radiation to model the variation of the
+parameters against altitude, to create a holistic model of the earth's
+atmosphere. We aim to investigate whether VOC concentration is a nonlinear
+function of altitude, temperature, pressure, humidity and solar radiation,
+using neural networks to model this relationship.
+
+We used a custom PCB to use less power, be more compact and cheaper, allowing
+us to integrate a wide range of sensors, including an LSM6DSV IMU, MLX90395
+magnetometer, BME688 -- a 4 in 1 chemical composition sensor that measures Volatile Organic Compounds (VOCs), Volatile Sulfur Compounds (VSCs), carbon monoxide and hydrogen, a BPW34 photodiode and a MAX-M10S GNSS receiver. Data is
+sampled at 10\,Hz, logged to a microSD card and transmitted over a 433\,MHz
+Ai-Thinker RA-02 module to a ground station for real-time monitoring and subsequent
+offline processing. We also use an Extended Kalman Filter (EKF), a
+Multiplicative Extended Kalman Filter (MEKF) and a Rauch--Tung--Striebel (RTS)
+smoother to improve the accuracy of our measurements.
+
+Our team decided that it would be an interesting topic to investigate whether atmospheric VOC concentration is a nonlinear function of altitude, temperature, pressure, humidity and solar radiation, and can be described by a \textbf{multivariable mathematical model}.
+Due to our choice of developing our own custom PCB, we are able to
+\textbf{compact many sensors} together. This meant that we are able to record
+enough data to model the entire atmospheric composition at different
+altitudes. With our advantage of being able to model the atmosphere in detail,
+we decided that the data we collected would be extremely valuable to use to
+for \textbf{machine learning or neural network training} hence we will be using
+neural networks (NN) to determine whether our hypothesis is true.
+
+\begin{figure*}[!t]
+    \centering
+    \incimgwide{flowchart.png}
+    \caption{A flowchart diagram made with markdown software explaining the
+    system architecture to produce quality data for ML}
+    \label{fig:sys}
+\end{figure*}
+
+%=====================================================================
+\section{Software Design}
+
+\subsection{Development Environment}
+Our team decided that \textbf{C++} will be the primary programming language for firmware development, due to the following considerations:
+\begin{enumerate}
+    \item \textbf{Performance:} C++ provides us a relatively low-level hardware access despite being a high-level programming language, hence enabling efficient execution of computational tasks.
+    \item \textbf{Execution efficiency:} C++ code is compiled directly to machine code therefore its minimal runtime overhead allow multiple concurrent processes to be executed with minimal computational latency.
+    \item \textbf{Memory management:} C++ also allows control over memory allocation due to its low-level hardware access nature, making it particularly suitable for embedded systems with limited RAM.
+    \item \textbf{Library compatibility:} Existing sensor libraries and hardware interfaces are already available in C++, so implementation overhead is reduced and hence accelerating development.
+\end{enumerate}
+
+Alternative choices of programming languages were also evaluated; however, neither was considered as suitable for the project's requirements:
+\begin{enumerate}
+    \item \textbf{MicroPython:}MicroPython is an implementation of Python designed to operate on micro-controllers, which might make implementation easier. However, when a module is imported, MicroPython compiles the code to bytecode which is then executed by the MicroPython virtual machine. This would potentially increase execution time and memory consumption, which is not ideal for our resource-constrained system.\cite{micropython_memory}
+
+    \item \textbf{C:} C is a general-purpose computer programming language. Its design provides constructs that map efficiently to typical machine instructions. However, C requires a greater reliance on manual memory management -- making firmware maintenance and extension difficult.\cite{c_wikipedia}
+\end{enumerate}
+
+Furthermore, the selection of an \textbf{Integrated Development Environment (IDE)} is also essential for an efficient and reliable development workflow. We selected \textbf{Visual Studio Code (VS Code) with the PlatformIO extension} for the following reasons:
+\begin{enumerate}
+    \item \textbf{Version control integration:} PlatformIO integrates with Git, enabling version control and collaborative development through our GitHub repository.
+    \item \textbf{Integrated development tools:} PlatformIO provides built-in support for serial monitoring, hardware debugging and unit testing.
+    \item \textbf{Extensibility and ecosystem:} VS Code has an extensive extension ecosystem and broad community support, providing access to additional development tools and integrations that improve workflow efficiency.
+\end{enumerate}
+
+\subsection{Firmware Architecture}
+A \textbf{cooperative scheduler} is implemented for our firmware architecture -- a multitasking technique in which individual tasks voluntarily yield control to the scheduler: either when periodically, idle or logically blocked, allowing other tasks to execute concurrently \cite{cooperative_multitasking}.
+
+Flight states:
+\begin{enumerate}
+    \item BOOT: initialise buses and sensors, run self-test.
+    \item PRE-LAUNCH: low-rate telemetry; measure the ground pressure as the reference for altitude.
+    \item DESCENT: entered when [altitude drops X m / acceleration spike detected]; full-rate sampling and transmission.
+    \item LANDED: entered when altitude stays steady for [X s]; lower rate to save power, GPS beacon continues for recovery.
+\end{enumerate}
+
+\begin{figure*}[!t]
+    \centering
+    \incimgwide{cs.png}
+    \caption{A flowchart diagram made with markdown software how our firmware architecture works.}
+    \label{fig:scheduler}
+\end{figure*}
+
+\begin{lstlisting}[style=professional,language=C,caption={Onboard loop: sensors sampled at 10 Hz and logged to the SD card as CSV; every 1 s the flight frame is serialised to JSON and transmitted over the Ai-Thinker RA-02 LoRa module (433 MHz, 10 dBm at a 10\% duty cycle)},label={lst:tx}]
+while (1) {
+    uint32_t now = HAL_GetTick();
+
+    if (now - last_sample >= SAMPLE_PERIOD_MS) {         /* 100 ms */
+        last_sample = now;
+        sample_all();                        /* read every sensor into frame */
+        char row[340];
+        telemetry_csv_row(&frame, row, sizeof(row));
+        sdlog_write(row);                    /* full-rate SD backup: 10 Hz */
+    }
+
+    if (now - last_telemetry >= TELEMETRY_PERIOD_MS) {   /* 1 s */
+        last_telemetry = now;
+        frame.seq++;                         /* packet number for loss count */
+        frame.rad_cps = (uint16_t)rad_counter_latch();
+        char pkt[256];
+        int n = telemetry_json(&frame, pkt, sizeof(pkt));
+        if (n > 0 && n < 256)
+            radio_send((const uint8_t *)pkt, (uint16_t)n);
+    }
+}
+\end{lstlisting}
+
+We rejected other firmware architecture for the following reasons:
+\textbf{A conventional \texttt{loop()} implementation using blocking \texttt{delay()} calls:}
+\begin{itemize}
+    \item Blocking operations would prevent the processor from executing other tasks concurrently.
+    \item This could introduce timing inconsistencies and result in malfunction of the CanSat; compromising the reliability of the can and the data it acquired.
+\end{itemize}
+
+\textbf{A Real-Time Operating System (RTOS), such as FreeRTOS:}
+\begin{itemize}
+    \item RTOS Introduces additional architectural complexity
+    \item The associated overhead was considered overkill to the requirements of our relatively lightweight, five-task system.
+\end{itemize}
+
+\subsection{Software Design \& The Extended Kalman Filter}
+To minimise measurement uncertainty and improve the accuracy of the collected
+data, we implemented an \textbf{Extended Kalman Filter (EKF)}
+\cite{kalman1960,bucyjoseph1968} to estimate the system's real state by
+Filtering out sensor noise and propagating uncertainties through the system
+dynamics.
+
+$\mathbf{x}$ is the hidden state, which represents the physical quantities that is estimated. It evolves according to a nonlinear \textbf{state-transition
+function} $\mathbf{f}$, with a control input $\mathbf{u}$. Sensor
+measurements are modelled also through a nonlinear \textbf{measurement function}
+$\mathbf{h}$. The two models are associated the stochastic noise $Q$ ---
+\textbf{a process noise covariance matrix}and the \textbf{measurement noise
+covariance matrix} $R$, respectively:
+
+\begin{equation}
+\begin{aligned}
+\mathbf{x}_k &=
+\mathbf{f}_k(\mathbf{x}_{k-1},\mathbf{u}_{k-1})
++\mathbf{w}_{k-1},\\
+\mathbf{z}_k &=
+\mathbf{h}_k(\mathbf{x}_k)+\mathbf{v}_k.
+\end{aligned}
+\end{equation}
+
+To propagate the state estimate and its associated uncertainty, we can linearise the transition and measurement functions via Jacobian matrices, namely $F_k$ and $H_k$. The covariance matrices that are responsible for the update is implemented in Joseph form \cite{bucyjoseph1968} to improve numerical stability of the estimated covariance matrix.
+
+The  \textbf{innovation} $\boldsymbol{\nu}_k$ represents the discrepancy between the observed measurement and its predicted value, which is weighted by the \textbf{Kalman gain} $K_k$. Where the gain determines the model's prediction to the updated state estimate.
+
+\begin{equation}
+\begin{aligned}
+\text{Prediction:}\quad
+\hat{\mathbf{x}}_k^{-}
+&=
+\mathbf{f}_k(
+\hat{\mathbf{x}}_{k-1}^{+},
+\mathbf{u}_{k-1}),\\
+P_k^{-}
+&=
+F_k P_{k-1}^{+} F_k^\top + Q_{k-1}.
+\end{aligned}
+\end{equation}
+
+\begin{equation}
+\begin{aligned}
+\text{Measurement Update:}\quad
+K_k
+&=
+P_k^{-}H_k^\top\\
+&\quad
+\left(
+H_kP_k^{-}H_k^\top+R_k
+\right)^{-1},\\
+\hat{\mathbf{x}}_k^{+}
+&=
+\hat{\mathbf{x}}_k^{-}
++K_k\boldsymbol{\nu}_k.
+\end{aligned}
+\end{equation}
+
+Two additional considerations are incorporated into the estimation
+architecture. Firstly, three-dimensional rotations belong to the
+non-Euclidean manifold $SO(3)$ and therefore cannot be directly updated using
+conventional vector addition. This meant that the altitude estimation subsystem must use a \textbf{Multiplicative Extended Kalman Filter (MEKF)}
+\cite{markley2003,sola2017}, which estimates a small rotational error in the
+tangent space. The MEKF then applies the correction multiplicatively to the nominal attitude
+quaternion, and resets the error state.
+
+\paragraph{Backward Smoothing (RTS \cite{rts1965}).}
+The altitude and trajectory estimates are refined using a \textbf{Rauch-Tung-Striebel (RTS) smoother} during the offline processing phase. Unlike the forward filter,  the RTS smoother performs a backward recursion through the recorded data instead of using only measurements available up to the real time. It incorporates information from subsequent state estimates to correct earlier estimates, hence producing a more consistent reconstruction of the complete descent trajectory.
+
+\subsection{Data processing into the NN dataset}
+Each sample is stored carrying an VOC concentration band label, which removes the need of hand-labelling. Channels are z-scored with the mean and the standard deviation is stored in the dataset along with the variables, with a sliding windows of 10\,s which cuts up the data into training pieces. The splitting of the data is done with the 70/15/15 proportion for train/validation/test dataset. The splitting allows the trained
+network to be tested on flight time it has never seen (to avoid look-ahead bias or overfitting). Each flight
+yields a \texttt{.npz} file(atmospheric inputs, exact and banded altitude labels,
+windows, statistics) with a metadata JSON and six binned side tables which can used directly for NN training.
+
+\begin{lstlisting}[style=professional,language=Python,caption={Neural-network dataset construction: uniform grid, z-score, sliding windows with a leakage-free chronological split},label={lst:nndata}]
+grid = np.arange(0.0, t[-1], 1.0 / fs)
+for j, c in enumerate(cols):
+    y = pd.Series(df[c]).interpolate(limit_direction="both").to_numpy()
+    X[:, j] = np.interp(grid, t, y)
+
+mu, sd = X.mean(0), X.std(0)
+sd[sd < 1e-9] = 1.0
+Xn = ((X - mu) / sd).astype(np.float32)
+
+i1, i2 = int(T * 0.70), int(T * 0.85)
+for a, b in ((0, i1), (i1, i2), (i2, T)):
+    for s in range(a, b - W + 1, stride):
+        wins.append(Xn[s:s + W].T)
+        ywin.append(phase[s + W - 1])
+\end{lstlisting}
+
+%=====================================================================
+\subsection{The neural network}
+The neural network is used to model the nonlinear multivariate function of VOC concentration, which uses two types of supervised machine learning algorithms:
+\begin{itemize}
+    \item \textbf{Linear regression:} Fitting a line ($y = mx + c$) to a set of data to essentially find a line of best fit.
+    \item \textbf{Random forest:} Builds an ensemble of many decision trees.
+\end{itemize}
+
+Our code uses these two and compares how well both of them do, and saves the one that does the best.
+
+\begin{lstlisting}[style=professional,language=Python,caption={Training and evaluation of linear regression and random forest models},label={lst:mlmodels}]
+models = {
+    "Linear regression": LinearRegression(),
+    "Random forest": RandomForestRegressor(n_estimators=300, random_state=42),
+}
+
+results = {}
+
+for name, model in models.items():
+    model.fit(X_train, y_train)  # Training the model
+    pred = model.predict(X_test)  # Testing on test data
+    mae = mean_absolute_error(y_test, pred)
+
+    results[name] = mae
+
+    print(f"{name:18s} MAE={mae:.3f} ppb  R2={r2_score(y_test, pred):.3f}")  # Prints MAE and R² to console
+\end{lstlisting}
+
+\textbf{Mean Absolute Error:} Measures how far predictions are from true outcomes on average.
+
+\textbf{R Squared:} A score from 0\% to 100\% that tells you how well your prediction line fits your actual data. 
+
+\section{Project Planning}
+\subsection{Gantt chart to illustrate project development}
+We created a Gantt chart to create a visual representation of our previous and upcoming project development. Each engineering discipline was designated an identical color, correlating to colors we used in the schedule (see Figure 5). The Gantt chart illustrates the time ranging from start of project to PDR to CDR submissions and March launches. A Red line created represent the fixed deadline of PDR. Following the PDR, we plan to order, assemble the CANSAT before carrying out testing, whilst continuing our outreach objectives of spreading awareness of our project.
+\begin{figure}[!t]
+    \centering
+    \incimg[width=\linewidth]{timeline1.jpeg}
+    \caption{Gantt chart detailing our testing plans in preparation for CDR}
+    \label{fig:timeline1}
+\end{figure}
+\begin{figure}[!t]
+    \centering
+    \incimg[width=\linewidth]{timeline.png}
+    \caption{Gantt chart detailing work distribution prior PDR submission}
+    \label{fig:timeline2}
+\end{figure}
+\subsection{Scheduling}
+We introduced a weekly scheduling system around October to ensure that each team member could finish and report back to student 2 in time to ensure that we had a sufficient time buffer, minimising the risks of not being able to meet project milestones within the designated time-frame. Boxes represent time periods to which tasks are to be completed. Dotted boxes represent relative deadlines that are flexible and do not have to be strictly adhered to, whereas non-dotted boxes represent confirmed meetings or fixed deadlines that should be met. We also created a color-coded task allocation system with each engineering discipline being assigned a color so that expectations are made clear on what tasks are to be completed, as shown in the figure below- green details electrical engineering, pink details aerospace and systems engineering, purple describes mechanical engineering, blue describes outreach and black describes group meetings
+
+These schedules were sent to a WhatsApp community in Announcements created exclusively for the CanSat Project, with separate channels for each engineering discipline to avoid confusion and loss of information through transmission whilst compiling
+
+\begin{figure}[!t]
+    \centering
+    \incimg[width=\linewidth]{schedule.jpeg}
+    \caption{Sample of Schedule sent out to Team Members created in Good notes Software}
+    \label{fig:schedule}
+\end{figure}
+
+\subsection{Financial Constraints and Available Funding}
+
+\begin{table}[!t]
+\centering
+\caption{Project budget (GBP). Filament and fasteners supplied in-kind by the robotics team; no contingency held.}
+\label{tab:budget}
+\scriptsize
+\renewcommand{\arraystretch}{0.88}
+\setlength{\tabcolsep}{2pt}
+\begin{tabularx}{\columnwidth}{@{}
+  >{\raggedright\arraybackslash}X
+  c
+  r
+@{}}
+\toprule
+\textbf{Item} & \textbf{Qty} & \textbf{Cost (\pounds)} \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{Sensors}} \\
+BMP581 & 2 & 7.40 \\
+SHT45 & 2 & 10.00 \\
+LSM6DSV & 2 & 8.40 \\
+MLX90395 & 2 & 10.40 \\
+BME688 & 2 & 13.00 \\
+BPW34S-Z & 5 & 2.00 \\
+MAX-M10S & 2 & 22.00 \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{Compute, radio, PCB}} \\
+STM32G491CCT6 & 2 & 13.00 \\
+Ai-Thinker RA-02 & 2 & 10.00 \\
+4-layer PCB (KiCad/JLCPCB) & 1 & 25.00 \\
+LDOs & 1 & 10.00 \\
+MOSFETs & 1 & 3.00 \\
+Passives & 1 & 4.00 \\
+Connectors & 1 & 10.00 \\
+microSD & 2 & 10.00 \\
+U.FL--SMA pigtails & 2 & 6.00 \\
+433\,MHz antenna & 1 & 6.00 \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{Power}} \\
+600\,mAh 1S LiPo & 1 & 8.00 \\
+100\,mAh 2S LiPo & 1 & 7.00 \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{Mechanisms, recovery}} \\
+Servos & 3 & 24.00 \\
+Springs, pistons & 1 & 4.00 \\
+Steel cable & 1 & 4.00 \\
+Swivel bearing & 2 & 8.00 \\
+Metal 3D print (external) & 1 & 30.00 \\
+Ripstop nylon & 1 & 8.00 \\
+Shroud lines, anchors & 1 & 5.00 \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{3DP, fasteners}} \\
+PET-CF/PC filament (robotics) & --- & 0.00 \\
+M3/M4 fasteners (robotics) & --- & 0.00 \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{Ground station}} \\
+Heltec V4 & 2 & 42.00 \\
+10\,dBi antenna & 1 & 15.00 \\
+SMA adapters, coax & 1 & 5.00 \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{Shipping}} \\
+PCB fab + distributor postage & --- & 36.00 \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{Testing}} \\
+Impact rig, force gauge (DT dept) & --- & 0.00 \\
+\midrule
+Total procurement & & \textbf{356.00} \\
+Confirmed cash (school) & & \textbf{50.00} \\
+Funding gap & & \textbf{306.00} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Risk assessment and mitigation}
+The primary challenge and risk that was unique to our team stemmed from the complexity of our design. Our proposed secondary mission to model the earth's atmosphere required the integration of a variety of sensors, which the supply of is constantly unstable, leading us to have to make constant edits to the PCB to accommodate changes in sensor availability. The problem has been further exacerbated by our constantly developing complex mechanical systems which require continuous refinement such as fins and our active spring ejection system. This hindered progress for Student 4 as the parachute ejection mechanism interfered with the antenna (which is required to be upright) placing more pressure on his existing responsibilities of a custom PCB to reduce power usage. This required an extended time-frame to come up with a solution of placing the antenna on a suitable place, leading to significant shrinking of our sufficient time buffers in the schedule.
+
+Our team attempted to minimize the risk of critical project issues in the future by ensuring that there will be a relatively small number of disruptions to the schedule during assembly, without having to rely on external resources, our polycarbonate shell being printed using BambuLab Printers kindly lent to us by the robotics team and having our own soldering kit to create our custom PCB.
+
+\begin{table}[!t]
+\centering
+\caption{Risk Assessment}
+\label{tab:risk}
+\scriptsize
+\renewcommand{\arraystretch}{0.88}
+\setlength{\tabcolsep}{2pt}
+\begin{tabularx}{\columnwidth}{@{}
+  >{\raggedright\arraybackslash}X
+  c c c
+  >{\raggedright\arraybackslash}X
+@{}}
+\toprule
+\textbf{Risk} & \textbf{L} & \textbf{S} & \textbf{Score} & \textbf{Mitigation} \\
+\midrule
+Deployment failure & 3 & 5 & 15 & Swivel, dual springs, deployment tests \\
+Descent instability & 3 & 5 & 15 & Drag and stability validation \\
+Structural failure & 2 & 5 & 10 & Material and impact testing \\
+Electrical failure & 3 & 5 & 15 & Circuit testing, power-budget validation \\
+Sensor / radio failure & 3 & 5 & 15 & Calibration, range tests, SD backup \\
+Software / estimation errors & 3 & 5 & 15 & Simulation, watchdog, covariance tuning \\
+Data integrity failure & 3 & 5 & 15 & Timestamp checks, independent validation \\
+Project delays & 4 & 4 & 16 & Milestones, buffers, early procurement \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%=====================================================================
+\section{CanSat Design and Initial Build}
+
+\subsection{The assembly}
+Our CanSat strictly follows the constrained mass budget and dimension, as required for the competition guidelines \cite{cansat-pdr}, the following table explains our assembly's mass budget distribution:
+
+\begin{table}[!t]
+\centering
+\caption{Mass budget. Band 120--145\,g electronics; 6\,g chute allocation.}
+\label{tab:mass-budget}
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabularx}{\columnwidth}{@{}lXr@{}}
+\toprule
+\textbf{Subsystem} & \textbf{Component} & \textbf{g} \\
+\midrule
+\multirow{7}{*}{Electronics}
+  & MCU + sensors & 16 \\
+  & Radio / GPS / SD & 11 \\
+  & PCB (4-layer) & 12 \\
+  & Power (18650 + regs) & 52 \\
+  & Servos $\times$2 & 38 \\
+  & Front-ends + passives & 3 \\
+  & Connectors / hardware & 10 \\
+\cmidrule{2-3}
+  & \textit{Subtotal} & \textbf{142} \\
+\midrule
+Structure & Can + body & 198 \\
+\midrule
+\multirow{3}{*}{Recovery}
+  & Canopy (Ø300\,mm) & 3 \\
+  & Shroud lines $\times$6 & 1 \\
+  & Anchors / loop & 2 \\
+\cmidrule{2-3}
+  & \textit{Subtotal} & \textbf{6} \\
+\midrule
+\multicolumn{2}{@{}l}{\textbf{Total (design)}} & \textbf{346} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Furthermore, all subsystems and mechanisms including the parachute fits strictly inside the maximum dimension of 66mm*115mm -- precisely 104.9mm*66mm, a typical soda can. The following figures are demonstrations of our designed product.
+
+\begin{figure}[!t]
+    \centering
+    \begin{minipage}[t]{0.485\columnwidth}
+        \centering
+        \incimg[width=\linewidth]{dimension.png}
+        \caption{The dimension of our CanSat}
+        \label{fig:fc}
+    \end{minipage}\hfill
+    \begin{minipage}[t]{0.485\columnwidth}
+        \centering
+        \incimg[width=\linewidth]{fullcan2.jpeg}
+        \caption{The full can render without the parachute}
+        \label{fig:fc2}
+    \end{minipage}
+\end{figure}
+
+%---------------------------------------------------------------------
+\subsection{Materials}
+Our CanSat will be 3D-printed of either PET-CF or PC (polycarbonate), as both materials feature a high young's modulus, hence very resistant to impacts. Our servo control mechanisms will however be 3D-printed out of metal to ensure maximum strength, especially for our parachute spring locking mechanism which experience severe load under the quadratic drag.
+
+Some limitations of PET-CF and PC, however, is their relative cost and difficulty of printing, which we compensate via the support of our robotics team's H2C printers which contains a heated chamber, as an agreement to our charity bake sale for them.
+
+For our pulley cable, we chose a thin steel cable to ensure a suitable strength to resist against air resistance without adding excessive weight to our can.
+
+We will be using a selection of steel and aluminium m3 and m4 fasteners to hold our can together, also using a heat setting technique for robust joins.
+
+For the parachute material, ripstop nylon was deemed to be the most appropriate after the consideration of multiple materials due to its low coefficient of friction with the can walls for yielding an easy eject, resistance to tears and damage and high packing density potential.
+
+%---------------------------------------------------------------------
+\subsection{Fins deployment section}
+Our team proposed a novel safety procedure for our CanSat which reduces impact force using braking fins which are deployed near the end of the descend. Four rectangular fins with high drag coefficient are deployed to act as air brakes, which significantly reduces the impact velocity of our can. To design this, our team went though multiple iteration of systems due to difficulties with deploying them under realistic conditions.
+
+Initially, we decided to investigate the use of a servo motor along with a 3D-printed flower shape to push out the fins as it rotated, however we ran into some major problems:
+\begin{enumerate}
+    \item Due to size limitations, the flower could not push the fins far enough for them to be perpendicular to the flow of air and hence allow the fins to function optimally as airbrakes.
+    \item Due to size and mass constraints, another electromechanical locking system was not practically possible, meaning the air resistance would push the fins back up.
+\end{enumerate}
+
+Our second iteration involved an ultra-space-efficient servo pulley system, which uses a steel cable to deploy and lock fins in place.
+
+A central servo inside the can would be connected to four steel cables that run to the centromere of each fin. As the servo is activated, its torque winches the steel cable and pulls the fins down. Once the servo is powered off, the fins stay in place due to its stationary torque, preventing them from being pushed back up by air resistance.
+
+\begin{figure}[!t]
+    \centering
+    \begin{minipage}[t]{0.485\columnwidth}
+        \centering
+        \incimg[width=\linewidth]{fin.png}
+        \caption{One of the 4 fins.}
+        \label{fig:fin}
+    \end{minipage}\hfill
+    \begin{minipage}[t]{0.485\columnwidth}
+        \centering
+        \incimg[width=\linewidth]{pulley.png}
+        \caption{A diagram explaining how the pulley system locks the fins in place without the constant power to the servo: The red line indicates the string, which pulls the fins into place and the blue triangle figure locks with the black slots.}
+        \label{fig:pulley}
+    \end{minipage}
+\end{figure}
+
+%---------------------------------------------------------------------
+\subsection{Final component selection}
+\begin{itemize}
+    \item MCU: STM32G4
+    \item IMU: LSM6DSV + MLX90395
+    \item Barometer: BMP581
+    \item Environ sensor: SHT45
+    \item Cosmic radiation sensor: BPW 34 S-Z
+    \item GPS/GNSS sensor: MAX-M10S-00B
+    \item Chemical Composition: BME688
+\end{itemize}
+
+The choice of MLX90395 was a last minute decision from BMM350, because the BMM350 uses a WLCSP package, which is BGA, and therefore beyond our team's soldering capabilities \cite{bosch_bmm350,mlx90395}.
+
+\subsection{MCU}
+Whilst the STM32H7 family offers extreme performance \cite{st_stm32h7}, we decided that this was not actually necessary, as most of the complex data processing happens post-flight; therefore, it was better to choose a lower-power but still mathematically capable STM32G4xx processor \cite{st_stm32g4}. From these options, we decided to work with the STM32G491CCT6, since it has the greatest processing power whilst having a similar cost.
+
+\subsection{IMU}
+Initially, we decided to use a split IMU setup with a discrete magnetometer. This design provides better accuracy and polling rates for both the accelerometer/gyroscope and the magnetometer. We originally decided to go for either the BMM350 \cite{bosch_bmm350} or LIS3MDL \cite{st_lis3mdl}. However, as the LIS3MDL has been obsolete for some time, its replacement was the LIS2MDL \cite{st_lis2mdl}, which is almost pin-compatible and, although a less capable sensor, offers SPI. Unfortunately, it was out of stock at Digi-Key, leading us to a third option, the MMC5983MA \cite{memsic_mmc5983ma}. Importantly, it supports SPI. For the accelerometer/gyroscope, there were two options -- BMI270 or LSM6DSV \cite{bosch_bmi270,lsm6dsv}. Overall, we thought that this didn't outweigh the positives of the LSM6, and chose that instead. By final layout the MMC5983MA was no longer available either, and because the BMM350's WLCSP package is a BGA and beyond our soldering capability, the magnetometer finally selected was the MLX90395, as summarised in the component list above.
+
+\subsection{Barometer}
+We could either use the MS5611 \cite{te_ms5611}, which is very common and therefore has lots of libraries and designs, or the BMP581 \cite{bmp581}, which is cheaper and has better performance. We chose the BMP581, as we are able to address its registers to find the raw, non-compensated pressure data.
+
+\subsection{Environ sensor}
+The environ sensor was again very straightforward, with only one good option -- the SHT45. It has a high accuracy ($\pm 1.0\%$ RH (25--75\% RH) and $\pm 0.1^\circ$C (0--75$^\circ$C)), and a $\tau_{63}$ value of only 4 s, which makes it very fast among capacitive environment sensors \cite{sht45}. However, it only supports the I2C protocol.
+
+\subsection{GPS/GNSS sensor}
+For the GPS/GNSS sensor, there were two main options, both by u-blox -- the SAM-M8Q and the MAX-M10S \cite{ublox_sam_m8q,ublox_max_m10s}. We initially preferred the SAM-M8Q because it meant that we didn't need to route RF signals. However, upon reviewing the MAX-M10S integration manual, we determined that the routing requirements were considerably less complex than initially anticipated, whilst also addressing a key limitation of the SAM-M8Q -- its positioning performance \cite{ublox_max_m10s}. Therefore, we decided to pivot to the MAX-M10S.
+
+\subsection{Chemical composition sensor}
+The Bosch BME688 is our chemical-composition sensor. From a single 3\,$\times$\,3\,mm SMD package it reports volatile organic compound (VOC) and volatile sulfur compound (VSC) resistance, together with carbon monoxide and hydrogen, plus its own pressure, temperature and humidity channels which we use only to cross-check the BMP581 and SHT45 \cite{bme688}.
+
+\subsection{PCB}
+We decided to design the PCB in KiCAD, because it is free, and has advanced features. In the PCB, we started by roughly positioning each component, before routing the traces. We used the JLCPCB impedance calculator using the 7268 stackup, and found that the USB traces needed to be approximately 0.3195mm wide. Similarly, the antenna traces were calculated at 0.3586mm. For the antenna, we needed to make sure that there was a solid ground plane below the trace, and ground pours around it that were via stitched to the ground layer.
+
+\begin{figure}[!t]
+    \centering
+    \begin{minipage}[t]{0.485\columnwidth}
+        \centering
+        \incimg[width=\linewidth]{pcbscheme.png}
+        \caption{The schematic of our electrical circuit.}
+        \label{fig:pcbscheme}
+    \end{minipage}\hfill
+    \begin{minipage}[t]{0.485\columnwidth}
+        \centering
+        \incimg[width=\linewidth]{PCB.jpeg}
+        \caption{The first iteration of our RF PCB}
+        \label{fig:pcb}
+    \end{minipage}
+\end{figure}
+
+\subsection{Radio}
+The radio was a very difficult consideration when designing the PCB. We looked at a large number of boards, including:
+
+\begin{table}[!t]
+\centering
+\caption{Radio transceivers evaluated.}
+\label{tab:radio_options}
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\renewcommand{\arraystretch}{0.95}
+\begin{tabularx}{\columnwidth}{@{}lX@{}}
+\toprule
+\textbf{Category} & \textbf{Modules considered} \\
+\midrule
+Sub-GHz SPI &
+SX1262 / SX1268, SX1276 / RFM95W, RFM69HCW,
+Si4463 / AX5043, CC1101 \\
+
+UART modules &
+E32 series (T20D / T30D / T20S),
+E22 series (900T22D / 900T22U / 868M22S),
+Reyax (RYLR896 / RYLR998 / RYLR993),
+Seeed Wio-E5 / Grove LoRa-E5, M5Stack LoRa modules,
+RN2483 / RN2483A, HC-12 \\
+
+2.4 GHz &
+SX1280, nRF24L01+ PA/LNA \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+However, none of these worked, leading to our final decision to use the Ai-Thinker-RA-02. It uses an internal SX1278 chip, which has high performance, and operates on the 433MHz ISM band. \cite{aithinker} It includes an integrated U.FL connector, which simplifies routing massively, negating the need for impedance matching. However, U.FL connectors are not optimal for repeated plugging and unplugging, which would happen during the prototyping process. Therefore, the radio system will feature an external U.FL-to-SMA connector converter to connect the antenna.
+
+There would be a problem caused by interference, as the radio transmitter would interfere with the GPS receiver. We decided to only intermittently transmit the GPS, which also helps to comply with the UK 433MHz band regulations. These stipulate a 10dBm transmit power only at a $\leq 10\%$ duty cycle; otherwise, only 1dBm transmit power is permitted. By transmitting every second for only 1/10 of a second, we can reduce GPS interference and comply with these regulations. \cite{ofcom}
+
+\subsection{Power}
+The power requirements are modest: a maximum 200 mA (excluding servos). For the battery, we had two options: a secondary LiPo cell or a primary Li cell. The primary Li cell provides a 4$\times$ higher energy density ($\sim$500--700 Wh/kg vs. 150--260 Wh/kg), making it much lighter. However, discharge rates are inadequate: a CR2032 provides just 0.2 mA nominally and 10 mA maximum, 1/20 of the requirement. \cite{panasonic} LiPos are generally the best option in this regard, as they have a relatively high energy density whilst allowing enough current to be drawn from a small battery.
+
+We decided on 600 mAh, allowing three hours of continuous transmission. However, our 10\% duty cycle brings the minimum battery life to thirty hours. Because of the discharge curve of a LiPo battery, voltage becomes a problem: using a standard 3.3 V LDO would only allow us to utilise 50\% of its charge. However, combining an ultra-low-dropout-voltage LDO with a 3.0 V main power line pushes this figure closer to 90\%. We decided not to use a buck/buck-boost converter because of noise, which could interfere with the sensitive GPS RF circuitry.
+
+The servos run off 6 V. For the same reason, we decided not to use a boost converter, and therefore had to use a separate 100 mAh 2S LiPo (7.4 V), with an LDO. Furthermore, we put N-channel MOSFETs on the ground path of the servos to disable their power when they do not need to hold their position.
+
+%---------------------------------------------------------------------
+\subsection{Terminal velocity and the drag-area budget}\label{sec:termvel}
+The ideal scenario of the descent would be that the CanSat is descending at a constant terminal velocity. This means that the quadratic drag must be balanced against the CanSat's weight, such that $mg = \frac{1}{2}\rho_0 v^2\cds$, giving the terminal velocity and required drag area:
+
+\begin{equation}
+\boxed{
+v_t = \sqrt{\frac{2mg}{\rho_0\cds}},
+\qquad
+\cds_{\text{req}} = \frac{2mg}{\rho_0 v^2}
+}
+\label{eq:terminal}
+\end{equation}
+
+where $\cds = C_DA$ is the \emph{drag area}. For the as-built CanSat mass of $m = 346\,\mathrm{g}$, $\frac{2mg}{\rho_0} = 5.541\,\mathrm{m^4\,s^{-2}}$.
+
+At the specified minimum terminal velocity of $v = 10\ms$, this gives:
+
+\begin{equation}
+\cds_1 = 0.0554\,\mathrm{m^2}
+\quad (346\,\mathrm{g\ as\text{-}built}),
+\qquad
+\cds_{\text{req}} = 0.0561\,\mathrm{m^2}.
+\end{equation}
+
+Assuming $\cD = 0.8$ (flat circular canopy, the design guide's example value \cite{cansat-rules}), the equivalent parachute diameter is:
+
+\begin{equation}
+D_{\text{eq}} = \sqrt{\frac{4\cds}{\pi\cD}}
+\approx 297\mm.
+\end{equation}
+
+\paragraph{Canopy-to-payload separation.}
+Increasing suspension-line length improves the projected canopy area and drag performance of the parachute when $\lambda_L \xrightarrow{}1$, as shown in a research conducted in 2022 \cite{zhang2022}.
+\begin{equation}
+\lambda_L = \frac{L}{D_0},
+\end{equation}
+where $L$ is the distance between the canopy skirt and the payload
+attachment point, and with $D_0$ being the nominal canopy diameter.
+
+One of NASA's studies also reveals that having shorter lines reduces
+oscillations of the payload and increases stability during descent \cite{nasa2025}.
+Therefore, our decision for $L$ is:
+\begin{equation}
+\boxed{L \approx D_0 = 300\,\mathrm{mm}},
+\end{equation}
+which provides sufficient separation for canopy inflation whilst limiting
+excessive payload sway.
+
+\subsection{Parachute Selection}
+Keywords: Payload, Torque, Suspension Lines, Parachute Swivel Mechanism (PSM)
+
+This section argues that the optimal choice for our CanSat would be a
+semi-hemispherical parachute with a spill hole around 10--12 percent
+\cite{knacke1992}.
+
+This was a pragmatic choice after a preliminary literature review with Google
+Scholar to identify relevant literature with a combination of keywords
+``aerodynamic stability'', ``drag coefficient'', ``parachute'' alongside the
+specific parameter of an extremely light payload, a picosatellite
+0.1--1\,kg, and designs that required intricate stitching --- including a
+guide surface parachute or parafoil design --- yielded limited results. The
+Cruciform parachute design, despite the simple manufacturing process, was
+excluded from our consideration due to the large number of suspension lines
+required, which may induce tangling and make the folding process substantially
+more difficult.
+
+\subsection{Parachute Swivel Mechanism}
+We noticed a potential complication with the ``bridling'' or tangling of the
+suspension lines of the parachute, believing that following the ejection from
+the rocket our CanSat would be subject to considerable amounts of torque that
+could cause the entanglement of our suspension lines, which could result in an
+incomplete canopy inflation and increase the likelihood of a hard landing and
+possible payload damage. We hence independently adapted a parachute swivel
+mechanism, supported by existing literature \cite{brinel1993}.
+
+\begin{figure}[!t]
+    \centering
+    \incimg[width=0.48\columnwidth]{BSwivel.png}
+    \caption{The attachment connecting the parachute and the swivel bearing via suspension-lines.}
+    \label{fig:swivel-mechanism}
+\end{figure}
+
+\subsection{Ejection Mechanism and Folding Method of the Parachute}
+Accordion folding was used to fold the parachute into a compact, deployable
+block. This deterministic folding pattern allows the suspension lines to pay
+out cleanly ahead of the canopy, and the compact pack fits the launch can
+without wrinkling or binding.
+
+Our first design of the ejection system utilised a passive system using the air resistance to deploy the parachute out of the top portion of our can. By integrating inline air vents to our parachute storage area, We considered the air resistance to push the parachute out of the tube. However, several problems arose:
+\begin{enumerate}
+    \item The air resistance did not have enough force to push out the parachute from below the top of the can.
+    \item We also considered the parachute lines tangling during deployment as a result of difficult packing during form factor.
+\end{enumerate}
+
+Our second design featured a single spring mechanism and included a bearing with reefing lines attached to the parachute to allow them to spin freely and avoid the problem of tangling. the single spring mechanism and a thin packing tube. This was also followed by some issues.
+\begin{enumerate}
+    \item Although the spring would have sufficient force to eject the parachute from the thin tube, packing it into the tube was difficult.
+    \item \textbf{i.e.} Fitting a parachute with 300mm diameter into a hole that was 20mm in diameter and 50mm deep was infeasible.
+\end{enumerate}
+
+Our final design involved a similar system to the second design, except that we increased the space allowance of the parachute to be the full diameter of the can and 50mm deep. it would involve two springs and pistons instead of one, locked by a servo locking mechanism, with the parachute and bearing on one fully moving plate.
+
+\begin{figure}[!t]
+    \centering
+    \begin{minipage}[t]{0.485\columnwidth}
+        \centering
+        \incimg[width=\linewidth]{canbottom.jpeg}
+        \caption{Bottom part of the final ejection system}
+        \label{fig:bottomcan}
+    \end{minipage}\hfill
+    \begin{minipage}[t]{0.485\columnwidth}
+        \centering
+        \incimg[width=\linewidth]{ejector.jpeg}
+        \caption{ejector of the parachute (top part of the mechanism)}
+        \label{fig:ejector}
+    \end{minipage}
+\end{figure}
+
+%---------------------------------------------------------------------
+\subsection{Ground station and Transmission}
+The ground control station consists of a laptop running Arch Linux, allowing easy access to raw serial output from the receiver, which is a Heltec V4 WiFi LoRa32. The Heltec features an SX1262 chip, with a U.FL connector for a larger antenna. Furthermore, it is Wi-Fi enabled, meaning that it can be connected to via phone and display a tracking dashboard on a local IP, e.g., \url{http://192.168.1.1}. The data is extracted via a serial monitor in the terminal, e.g., picocom. The rest of the data is read from the internal $\mu$SD card after recovery. After this, an EKF (Extended Kalman Filter) can be applied to the data to average the sensor readings and produce cleaner, more readable data.
+
+\begin{table}[!t]
+\centering
+\caption{Ground Support Equipment (GSE) specifications and justification}
+\label{tab:gse}
+\scriptsize
+\renewcommand{\arraystretch}{0.92}
+\setlength{\tabcolsep}{2pt}
+\begin{tabularx}{\columnwidth}{@{}
+  >{\raggedright\arraybackslash}p{0.19\columnwidth}
+  >{\raggedright\arraybackslash}p{0.27\columnwidth}
+  >{\raggedright\arraybackslash}X
+@{}}
+\toprule
+\textbf{Component} & \textbf{Specification} & \textbf{Justification} \\
+\midrule
+Ground receiver & Heltec WiFi LoRa 32 V4 (SX1262, 433\,MHz band) & The integrated LoRa transceiver and ESP32-S3 simplify the hardware complexity and eliminate the need for a separate MCU; it is configured for the 433\,MHz band to match the CanSat transmitter \cite{sx1262}. \\
+
+Antenna & U.FL/IPEX LoRa antenna, 10 dBi gain & External antenna improves reception and allows optimisation. \\
+
+USB interface & USB-C, native USB CDC & Native USB serial communication eliminates the need for an external USB-UART bridge. \\
+
+Power source & Laptop battery / 600 mAh power bank & Portable power eliminates dependence on mains electricity during flight tests, which are conducted on empty fields. \\
+
+Operating system & Arch Linux & Provides direct access to serial interfaces and a lightweight environment for telemetry processing. \\
+
+Serial interface & \texttt{picocom} & Provides direct access to raw receiver output for inspection and debugging. \\
+
+Telemetry interface & ESP32-S3 Wi-Fi access point and local dashboard & Allows telemetry to be monitored wirelessly without internet connectivity. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The CanSat carries seven sensors --- barometer, IMU, magnetometer, temperature and humidity, chemical composition, radiation photodiode and GNSS \cite{bmp581,lsm6dsv,mlx90395,sht45,bme688,bpw34,ublox_max_m10s} --- which the flight computer samples at 10\,Hz. Every reading is written as a CSV row to the microSD card, so the complete flight survives even if the radio drops out. We decided that a compact JSON packet (key numbers plus a sequence number) will be transmitted over the 433\,MHz Ai-Thinker RA-02 module \cite{aithinker,semtech_sx1276} at 10\,dBm, which stays inside the IR~2030 10\% duty-cycle allowance \cite{ofcom}, received by a ground-station laptop that processes all the packets by:
+\begin{enumerate}
+    \item logging every packet
+    \item count losses from the sequence numbers
+    \item plot data live via \textbf{Matplotlib}
+\end{enumerate}
+After landing: an offline Python pipeline processes all the remaining data for further plotting and formatting for our secondary mission on \textbf{any laptop}
+
+%=====================================================================
+\section{Testing}
+Our team decided to implement a rigorous testing process to verify the integrity of our CanSat and ensure its readiness for flight. Our testing plans feature multiple industrial grade testing methods, including practical testing and worst-case scenario implementation. These methods are industry-leading standards, used by companies such as All3 Robotics \cite{all3}. As part of our practical testing integration to test our CanSat's limits via \textbf{functional validation}, we plan to perform multiple drop tests in varying environmental parameters, including extreme cold conditions. This rigorous practical testing process ensures the CanSat's construction and engineering standards, quality, and deployment readiness. As well as practically testing the whole can to ensure integrity, we will verify each part's individual strength by using directional force application and impact tests. Apart from testing the whole can as one to verify system compatibility and overall performance, we will also test each system individually under extreme conditions to ensure it is strong enough to survive deployment. We will apply extreme resisting forces to the fins while deploying to ensure they clear the required deploy strength to counter the air resistance during the CanSat descent phase. For the parachute system, we plan to iteratively test the deployment system to verify that it survives multiple sequential deployments consistently. To test our sensor array, we will take multiple measurements over several periods of time in order to calibrate the sensors and ensure their accuracy before deployment.
+
+\begin{table}[!t]
+\centering
+\caption{Verification and Stress-Testing Matrix}
+\label{tab:testing_matrix}
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\renewcommand{\arraystretch}{1.05}
+
+\begin{tabularx}{\columnwidth}{
+    >{\raggedright\arraybackslash}p{0.19\columnwidth}
+    >{\raggedright\arraybackslash}X
+    >{\raggedright\arraybackslash}p{0.23\columnwidth}
+    >{\raggedright\arraybackslash}p{0.23\columnwidth}
+}
+\toprule
+\textbf{Test} & \textbf{Method} & \textbf{Pass criterion} & \textbf{Failure consequence} \\
+\midrule
+
+Drop &
+\begin{itemize}[leftmargin=*,nosep]
+\item Progressive-height releases
+\item Post-impact structural/electrical inspection
+\end{itemize}
+&
+\begin{itemize}[leftmargin=*,nosep]
+\item No fracture or detachment
+\item Fully functional electronics
+\end{itemize}
+&
+\begin{itemize}[leftmargin=*,nosep]
+\item Chassis reinforcement
+\item Mount redesign
+\end{itemize}
+\\
+
+\midrule
+Extreme cold &
+\begin{itemize}[leftmargin=*,nosep]
+\item Thermal-chamber exposure
+\item Battery and servo monitoring
+\end{itemize}
+&
+\begin{itemize}[leftmargin=*,nosep]
+\item Functional electronics
+\item Acceptable battery voltage
+\end{itemize}
+&
+\begin{itemize}[leftmargin=*,nosep]
+\item Thermal insulation
+\item Battery replacement
+\end{itemize}
+\\
+
+\midrule
+Flexural / impact &
+\begin{itemize}[leftmargin=*,nosep]
+\item Incremental calibrated loading
+\item Deflection and impact inspection
+\end{itemize}
+&
+\begin{itemize}[leftmargin=*,nosep]
+\item No permanent deformation
+\item No cracking
+\end{itemize}
+&
+\begin{itemize}[leftmargin=*,nosep]
+\item Structural reinforcement
+\item Material replacement
+\end{itemize}
+\\
+
+\midrule
+Fin deployment &
+\begin{itemize}[leftmargin=*,nosep]
+\item Repeated deployment cycles
+\item Timing and locking inspection
+\end{itemize}
+&
+\begin{itemize}[leftmargin=*,nosep]
+\item Complete deployment
+\item Secure locking
+\end{itemize}
+&
+\begin{itemize}[leftmargin=*,nosep]
+\item Spring adjustment
+\item Actuator redesign
+\end{itemize}
+\\
+
+\midrule
+Parachute &
+\begin{itemize}[leftmargin=*,nosep]
+\item Repeated packing and release
+\item Inflation and descent measurement
+\end{itemize}
+&
+\begin{itemize}[leftmargin=*,nosep]
+\item Full inflation
+\item Target descent velocity
+\end{itemize}
+&
+\begin{itemize}[leftmargin=*,nosep]
+\item Packing redesign
+\item Canopy modification
+\end{itemize}
+\\
+
+\midrule
+Sensor calibration &
+\begin{itemize}[leftmargin=*,nosep]
+\item Reference-instrument comparison
+\item Bias and error calculations
+\end{itemize}
+&
+\begin{itemize}[leftmargin=*,nosep]
+\item Error within tolerance
+\item Synchronised sampling
+\end{itemize}
+&
+\begin{itemize}[leftmargin=*,nosep]
+\item Recalibration
+\item Sensor replacement
+\end{itemize}
+\\
+
+\midrule
+Radio range &
+\begin{itemize}[leftmargin=*,nosep]
+\item Increasing transmitter separation
+\item Packet-loss and signal-strength logging
+\item Reconnection testing
+\end{itemize}
+&
+\begin{itemize}[leftmargin=*,nosep]
+\item Target-range reception
+\item Acceptable packet loss
+\end{itemize}
+&
+\begin{itemize}[leftmargin=*,nosep]
+\item Antenna repositioning
+\item Link-budget improvement
+\end{itemize}
+\\
+
+\midrule
+Battery endurance &
+\begin{itemize}[leftmargin=*,nosep]
+\item Full-system continuous operation
+\item Servo activation and current logging
+\item $1.5\times$ mission duration
+\end{itemize}
+&
+\begin{itemize}[leftmargin=*,nosep]
+\item Endurance margin achieved
+\item No brownouts
+\end{itemize}
+&
+\begin{itemize}[leftmargin=*,nosep]
+\item Battery upgrade
+\item Power optimisation
+\end{itemize}
+\\
+
+\midrule
+50 N pull &
+\begin{itemize}[leftmargin=*,nosep]
+\item Calibrated tensile loading
+\item 50 N, 60-second retention
+\item Anchor-point inspection
+\end{itemize}
+&
+\begin{itemize}[leftmargin=*,nosep]
+\item No separation
+\item No permanent deformation
+\end{itemize}
+&
+\begin{itemize}[leftmargin=*,nosep]
+\item Anchor reinforcement
+\item Joint redesign
+\end{itemize}
+\\
+
+\midrule
+Integrated system &
+\begin{itemize}[leftmargin=*,nosep]
+\item Full mission-sequence simulation
+\item Subsystem-failure injection
+\item Telemetry and power monitoring
+\end{itemize}
+&
+\begin{itemize}[leftmargin=*,nosep]
+\item Successful mission sequence
+\item Correct failsafe activation
+\end{itemize}
+&
+\begin{itemize}[leftmargin=*,nosep]
+\item Fault isolation
+\item Integration redesign
+\end{itemize}
+\\
+
+\midrule
+Stability &
+\begin{itemize}[leftmargin=*,nosep]
+\item Vibration sweep 20\,Hz--2\,kHz
+\item 30\,s resonance dwell
+\item Spin test, commanded fin deploy
+\item Bifilar CoM
+\end{itemize}
+&
+\begin{itemize}[leftmargin=*,nosep]
+\item Fins and chute stay stowed
+\item No deploy below commanded rate
+\item Zero line twists
+\item CoM within 2\,mm
+\end{itemize}
+&
+\begin{itemize}[leftmargin=*,nosep]
+\item Detent defeated, premature fin release, tumbling
+\item Mitigation: secondary detent, swivel upgrade
+\end{itemize}
+\\
+
+
+
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%=====================================================================
+\section{Outreach}
+Our team has participated in numerous outreach events and plans to carry out
+the following initiatives between the PDR and CDR stages. We believe that
+reaching a diverse, global audience is an essential aspect of effective
+outreach. Therefore, we published educational animations and 3D-rendered
+videos created using Blender \cite{blender} as Instagram Reels, aiming to
+educate and engage audiences in engineering, physics, and mathematics and
+spread awareness of our mission. Our content was highly successful, reaching
+over \textbf{10k} unique accounts in the past 30 days. We will continue
+publishing content between PDR and CDR to expand our audience.
+
+\begin{figure}[!t]
+    \centering
+    \begin{minipage}[t]{0.485\columnwidth}
+        \centering
+        \incimg[width=\linewidth]{blender.jpeg}
+        \caption{Educational 3D animations created using Blender.}
+        \label{fig:blenderout}
+    \end{minipage}\hfill
+    \begin{minipage}[t]{0.485\columnwidth}
+        \centering
+        \incimg[width=\linewidth]{instagram.jpeg}
+        \caption{Instagram outreach and audience engagement.}
+        \label{fig:instagram}
+    \end{minipage}
+\end{figure}
+
+Furthermore, prior to the PDR, our team in conjunction with the robotics club
+hosted a bake sale at school, raising over \textbf{£200} in net profit. We
+proceeded to donate all the money to our school's robotics team as charity to
+support innovation and STEM participation.
+
+\begin{figure}[!t]
+    \centering
+    \incimg[width=0.60\columnwidth]{bs2.png}
+    \caption{Our team's school bake sale.}
+    \label{fig:bakesale}
+\end{figure}
+
+We will conduct our future outreach plans during the time period between PDR
+and CDR; our team will be introducing foundational STEM and engineering
+principles, to more than half of Brighton College's 16 mini-communities,
+houses, amounting to a coverage of exceeding 700 pupils during their house
+assembly once every week. This includes both the boys and the girls' houses and extends to all
+ages. Presenting in house assemblies enabled our team to promote
+\textbf{Women In STEM} \cite{womeninstem} and raising awareness of STEM to
+younger students, allowing the next generation of students to be inspired to
+partake in similar engineering initiatives.
+
+Our team believe that outreach should go beyond just within our own community. Therefore we established some plans ideas to reach the public community. Firstly, we will be working with our school's robotics community with mentoring other schools around Sussex, specifically with younger generations. Furthermore, our Github repository containing the source code to our systems are also fully open-source -- meaning that any student can inspect the repository. Finally, another plan that we have devised is that we will be hosting science events in a local library in Brighton. We believe that an in-person local outreach event will bring us significant impact.
+
+% ---------- bibliography ----------
+\begin{thebibliography}{99}
+\small
+\setlength{\itemsep}{0pt}
+\setlength{\parskip}{0pt}
+\setlength{\parsep}{0pt}
+\sloppy
+
+\bibitem{cansat-pdr}
+ESERO-UK, \emph{UK CanSat Competition 2026--27: Preliminary Design Review
+(PDR) Outline}, version 1.1, 2026.
+
+\bibitem{cansat-rules}
+ESERO-UK, \emph{UK CanSat Competition 2026--27: Competition Rules and Design
+Guide}, 2026.
+
+\bibitem{knacke1992}
+T. W. Knacke, \emph{Parachute Recovery Systems Design Manual}, Para Publishing,
+Santa Barbara, 1992.
+
+\bibitem{lsm6dsv}
+STMicroelectronics, \emph{LSM6DSV: 6-axis IMU with MLC, iNEMO inertial
+module}, datasheet.
+
+\bibitem{mlx90395}
+Melexis, \emph{MLX90395 Magnetometer IC}, datasheet.
+
+\bibitem{bpw34}
+Vishay Semiconductors, \emph{BPW34: Silicon PIN Photodiode}, datasheet.
+
+\bibitem{sx1262}
+Semtech Corporation, \emph{SX1261/2: Long Range, Low Power, Sub-GHz RF
+Transceiver}, datasheet.
+
+\bibitem{bmp581}
+Bosch Sensortec, \emph{BMP581: Digital Pressure Sensor}, datasheet
+BST-BMP581-DS004.
+
+\bibitem{sht45}
+Sensirion, \emph{SHT4x: Digital Humidity and Temperature Sensor (SHT45 in
+series)}, datasheet DS-400.
+
+\bibitem{brinel1993}
+A. Brinel et al., \emph{Parachute Recovery Systems: Swivel Design and
+Deployment Loads}, NASA technical memorandum, 1993.
+
+\bibitem{kalman1960}
+R. E. Kalman, \emph{A new approach to linear filtering and prediction
+problems}, Journal of Basic Engineering, vol. 82, no. 1, pp. 35--45, 1960.
+
+\bibitem{bucyjoseph1968}
+R. S. Bucy and P. D. Joseph, \emph{Filtering for Stochastic Processes with
+Applications to Guidance}, Interscience, New York, 1968.
+
+\bibitem{markley2003}
+F. L. Markley, \emph{Multiplicative vs.\ additive filtering for spacecraft
+attitude determination}, 6th Cranfield Conference on Dynamics and Control of
+Systems and Structures in Space, pp. 311--317, 2003.
+
+\bibitem{sola2017}
+J. Sol\`a, \emph{Quaternion kinematics for the error-state Kalman filter},
+arXiv:1711.02508, 2017.
+
+\bibitem{rts1965}
+H. E. Rauch, F. Tung and C. T. Striebel, \emph{Maximum likelihood estimates
+of linear dynamic systems}, AIAA Journal, vol. 3, no. 8, pp. 1445--1450,
+1965.
+
+\bibitem{blender}
+Blender Foundation, \emph{Blender 5.3 Reference Manual}, 2026.
+
+\bibitem{womeninstem}
+C. Hill, C. Corbett and A. St Rose, \emph{Why So Few? Women in Science,
+Technology, Engineering, and Mathematics}, American Association of University
+Women, Washington DC, 2010.
+
+\bibitem{zhang2022}
+Zhang, S., Sun, Z. and Yu, L. (2022).
+\textit{Prediction and Effect Analysis for Equilibrium Profile of Flexible Porous Canopy Fabric}.
+Journal of Industrial Textiles.
+DOI: \url{https://doi.org/10.1177/15280837221109640}
+
+\bibitem{nasa2025}
+NASA Office of the Chief Health and Medical Officer (2025).
+\textit{NASA-STD-3001 Technical Brief: Occupant Protection (OCHMO-TB-024)}.
+Revision D, p. 13.
+
+\bibitem{cooperative_multitasking}
+Wikipedia contributors, ``Cooperative multitasking,''
+\textit{Wikipedia, The Free Encyclopedia}.
+Available: \url{https://en.wikipedia.org/wiki/Cooperative_multitasking}
+
+\bibitem{micropython}
+MicroPython, ``About MicroPython,''
+\url{https://micropython.org/about/}.
+
+\bibitem{adafruit_micropython}
+Adafruit, ``MicroPython Basics: What is MicroPython?,''
+\url{https://learn.adafruit.com/micropython-basics-what-is-micropython/overview}.
+
+\bibitem{c_wikipedia}
+Wikipedia, ``C (programming language),''
+\url{https://en.wikipedia.org/wiki/C_(programming_language)}.
+
+\bibitem{st_stm32g4}
+STMicroelectronics,
+\textit{STM32G4 Series: Mixed-Signal Microcontrollers}.
+Available: \url{https://www.st.com/en/microcontrollers-microprocessors/stm32g4-series.html}
+
+\bibitem{st_stm32h7}
+STMicroelectronics,
+\textit{STM32H7 Series: High-Performance Microcontrollers}.
+Available: \url{https://www.st.com/en/microcontrollers-microprocessors/stm32h7-series.html}
+
+\bibitem{bosch_bmi270}
+Bosch Sensortec,
+\textit{BMI270 Inertial Measurement Unit Datasheet}.
+Available: \url{https://www.bosch-sensortec.com/en/products/motion-sensors/imus/bmi270}
+
+\bibitem{bosch_bmm350}
+Bosch Sensortec,
+\textit{BMM350 Magnetometer Documentation}.
+Available: \url{https://www.bosch-sensortec.com/en/products/downloads}
+
+\bibitem{ublox_max_m10s}
+u-blox,
+\textit{MAX-M10S Integration Manual}, Document UBX-20053088, Rev. R04, 2023.
+Available: \url{https://content.u-blox.com/sites/default/files/MAX-M10S_IntegrationManual_UBX-20053088.pdf}
+
+\bibitem{semtech_lora}
+Semtech,
+\textit{LoRa Connect Transceiver Product Documentation}.
+Available: \url{https://www.semtech.com/products/wireless-rf/lora-connect}
+
+\bibitem{semtech_sx1276}
+Semtech,
+\textit{SX1276/77/78/79 Datasheet}.
+Available: \url{https://www.semtech.com/products/wireless-rf/lora-connect/sx1276}
+
+\bibitem{adafruit_rfm69}
+Adafruit,
+\textit{RFM69HCW and RFM9X LoRa Packet Radio Breakouts: Datasheets and Documentation}.
+Available: \url{https://learn.adafruit.com/adafruit-rfm69hcw-and-rfm96-rfm95-rfm98-lora-packet-padio-breakouts}
+
+\bibitem{ebyte_catalog}
+Ebyte,
+\textit{Wireless Module Product Catalogue}.
+Available: \url{https://m2mmarket.com.tr/Data/EditorFiles/Catalog%20for%20Ebyte%20module.pdf}
+
+\bibitem{reyax_modules}
+REYAX Technology,
+\textit{LoRa Wireless Transceiver Modules}.
+Available: \url{https://reyax.com/category/LoRa}
+
+\bibitem{microchip_rn2483}
+Microchip Technology,
+\textit{RN2483 Low-Power LoRa Technology Transceiver Module Datasheet}.
+Available: \url{https://www.microchip.com/en-us/product/RN2483}
+
+\bibitem{m5stack_m148}
+M5Stack,
+\textit{Module LoRaWAN-EU868 (M148) Documentation}.
+Available: \url{https://docs.m5stack.com/en/module/Module_LoRaWAN-EU868}
+
+\bibitem{st_lis3mdl}
+STMicroelectronics, \emph{LIS3MDL: Digital Output Magnetic Sensor},
+datasheet and product documentation. Available:
+\url{https://www.st.com/en/mems-and-sensors/lis3mdl.html}.
+
+\bibitem{st_lis2mdl}
+STMicroelectronics, \emph{LIS2MDL: Digital Output Magnetic Sensor},
+datasheet DS12144, Rev. 6, July 2024. Available:
+\url{https://www.st.com/resource/en/datasheet/lis2mdl.pdf}.
+
+\bibitem{memsic_mmc5983ma}
+MEMSIC, \emph{MMC5983MA: $\pm 8$ Gauss High Performance 3-Axis Magnetic
+Sensor}, datasheet, Rev. A, 2019. Available:
+\url{https://www.memsic.com/Public/Uploads/uploadfile/files/20220119/MMC5983MADatasheetRevA.pdf}.
+
+\bibitem{te_ms5611}
+TE Connectivity, \emph{MS5611 Digital Pressure and Altimeter Sensor},
+product documentation and datasheet. Available:
+\url{https://www.te.com/en/product-MS561101BA03-50.html}.
+
+\bibitem{ublox_sam_m8q}
+u-blox, \emph{SAM-M8Q: Easy-to-Use u-blox M8 GNSS Antenna Module},
+Data Sheet UBX-16012619, Rev. R07, 2024. Available:
+\url{https://content.u-blox.com/sites/default/files/documents/SAM-M8Q_DataSheet_UBX-16012619.pdf}.
+
+\bibitem{micropython_memory}
+MicroPython, \emph{MicroPython on Microcontrollers: Reducing RAM Usage},
+documentation. Available:
+\url{https://docs.micropython.org/en/latest/reference/constrained.html}.
+
+\bibitem{aithinker}
+Ai-Thinker, ``RA-02 LoRa Module Product Specification,''
+Ai-Thinker Technology Co., Ltd. [Online].
+Available: \url{https://docs.ai-thinker.com/en/Ra-02/index.html}
+
+\bibitem{ofcom}
+Ofcom, ``IR 2030: UK Interface Requirements 2030 --
+Short Range Devices,'' Ofcom. [Online].
+Available: \url{https://www.ofcom.org.uk/siteassets/resources/documents/spectrum/interface-requirements/ir-2030.pdf}
+
+\bibitem{panasonic}
+Panasonic, ``CR2032 Lithium Coin Battery --
+Product Specifications,'' Panasonic Industry. [Online].
+Available: \url{https://industry.panasonic.eu/pd-33053/batteries/primary-batteries/lithium-batteries/coin-type-lithium-batteries-cr-series/}
+
+\bibitem{all3}
+N. Montano, ``Built for the site as it is,'' All3, 8 October 2026. [Online]. Available: \url{https://all3.com/news/mantis-the-robot-built-for-construction}.
+
+\bibitem{bme688}
+Bosch Sensortec, \emph{BME688: Gas Sensor for VOCs, VSCs, CO and H$_2$ with
+Integrated Pressure, Temperature and Humidity Sensing}, product documentation
+and datasheet. Available:
+\url{https://www.bosch-sensortec.com/products/environmental-sensors/gas-sensors/bme688/}
+
+\end{thebibliography}
+
+\end{document}

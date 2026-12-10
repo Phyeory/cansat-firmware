@@ -3,6 +3,14 @@
 > **What this is**: one diagram + three tables showing the full data path — **what we collect RAW** (direct sensor output, exactly what `flight_frame_t` carries), **what is DERIVED** (calculated onboard vs post-flight in Python), and **what we must PLOT** for the PDR / competition rules.
 
 > [!update] Changelog
+> **2026-11-23** — **NN task reframed around the ozone hypothesis**
+> ("ozone concentration is a nonlinear function of altitude, temperature,
+> pressure, humidity and solar radiation"): `analysis/nn_dataset.py` now
+> exposes the five hypothesis groups as model inputs (`h_smooth`, `temp_c`,
+> `pressure_hpa`, `rh_pct`, and the UV/IR/lux solar-radiation proxies) and
+> uses `o3` (ppb) as the regression label (`y_o3` / `y_o3_n`). CO₂,
+> ionising radiation and the inertial/attitude/trajectory channels are no
+> longer model inputs.
 > **2026-11-22** — **§6.2 OFFLINE is now implemented in Python**:
 > `analysis/kalman.py` (★ linear KF + RTS smoother for altitude/velocity —
 > upgraded with the attitude-rotated accel control; ☆ MEKF attitude; ☆

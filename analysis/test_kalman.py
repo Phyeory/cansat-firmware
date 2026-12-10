@@ -396,40 +396,41 @@ def test_nn_dataset(tmp_path):
     # windows are channels-first [N, C, W] with the chronological split
     assert ds["X_win"]["train"].shape[1] == len(ds["channels"])
     assert ds["X_win"]["train"].shape[2] == 50
-    # the task: atmospheric composition -> exact altitude / altitude band
-    assert "temp_c" in ds["env_names"]
-    for leak in ("pressure_hpa", "h_smooth", "alt_m", "v_smooth", "p_D",
-                 "gps_alt_m", "roll_deg"):
-        assert leak not in ds["env_names"]         # leak guards in place
-    assert ds["X_env"].shape == (len(ds["grid"]), len(ds["env_names"]))
-    assert np.isfinite(ds["X_env"]).all() and np.isfinite(ds["y_alt"]).all()
-    i_h = ds["channels"].index("h_smooth")
-    assert np.allclose(ds["y_alt"], ds["X_raw"][:, i_h], atol=1e-4)
-    assert np.allclose(ds["y_alt_n"] * ds["alt_sd"] + ds["alt_mu"],
-                       ds["y_alt"], atol=1e-3)      # label denorm round-trip
-    # band labels: floor(alt / band_m), no phase labels anywhere
-    assert np.array_equal(ds["y_band"],
-                          np.clip((ds["y_alt"] // ds["band_m"]).astype(np.int16),
-                                  0, ds["n_bands"] - 1))
-    assert ds["n_bands"] == int(np.ceil(ds["y_alt"].max() / ds["band_m"]))
-    we = ds["X_win_env"]["train"]
-    assert we.shape == (len(we), len(ds["env_names"]), 50)
-    ya = ds["y_win_alt"]["train"]
-    assert ya.min() >= ds["y_alt"].min() - 1 and ya.max() <= ds["y_alt"].max() + 1
-    wb = ds["y_win_band"]["train"]
-    assert wb.min() >= 0 and wb.max() < ds["n_bands"]
+    # the task: hypothesis variables -> ozone concentration
+    assert "temp_c" in ds["input_names"]
+    assert set(ds["input_groups"]) == {"altitude", "temperature",
+                                       "pressure", "humidity",
+                                       "solar_radiation"}
+    for required in ("h_smooth", "temp_c", "pressure_hpa", "rh_pct",
+                     "uv_index", "uv_raw", "ir_counts", "full_counts",
+                     "lux"):
+        assert required in ds["input_names"]
+    for leak in ("o3", "co2_ppm", "rad_cps", "alt_m", "gps_alt_m",
+                 "v_smooth", "p_D", "roll_deg"):
+        assert leak not in ds["input_names"]         # only the hypothesis
+    assert ds["X_inputs"].shape == (len(ds["grid"]), len(ds["input_names"]))
+    assert np.isfinite(ds["X_inputs"]).all() and np.isfinite(ds["y_o3"]).all()
+    i_o3 = ds["channels"].index("o3")
+    assert np.allclose(ds["y_o3"], ds["X_raw"][:, i_o3], atol=1e-4)
+    assert np.allclose(ds["y_o3_n"] * ds["o3_sd"] + ds["o3_mu"],
+                       ds["y_o3"], atol=1e-3)      # label denorm round-trip
+    wi = ds["X_win_inputs"]["train"]
+    assert wi.shape == (len(wi), len(ds["input_names"]), 50)
+    yo = ds["y_win_o3"]["train"]
+    assert yo.min() >= ds["y_o3"].min() - 1 and yo.max() <= ds["y_o3"].max() + 1
     # CLI smoke + artifacts
     assert nn.main([str(path), "--out", str(tmp_path / "nn"), "--window", "50"]) == 0
     z = np.load(tmp_path / "nn" / f"{path.stem}_dataset.npz")
     assert "X_win_train" in z.files and "mu" in z.files
-    assert "X_env_seq" in z.files and "y_alt" in z.files and "y_band" in z.files
-    assert "X_win_env_train" in z.files and "y_win_alt_train" in z.files
-    assert "y_win_band_train" in z.files
+    assert "X_input_seq" in z.files and "y_o3" in z.files and "y_o3_n" in z.files
+    assert "X_win_inputs_train" in z.files and "y_win_o3_train" in z.files
     meta = json.load(open(tmp_path / "nn" / f"{path.stem}_metadata.json"))
     assert meta["channels"] == ds["channels"]
-    assert meta["env_input_channels"] == ds["env_names"]
-    assert "pressure_hpa" not in meta["env_input_channels"]
-    assert meta["band_m"] == ds["band_m"] and meta["n_bands"] == ds["n_bands"]
+    assert meta["input_channels"] == ds["input_names"]
+    assert "o3" not in meta["input_channels"]
+    assert "pressure_hpa" in meta["input_channels"]
+    assert set(meta["input_groups"]) == set(ds["input_groups"])
+    assert "hypothesis" in meta and "ozone" in meta["hypothesis"].lower()
     assert "phase" not in json.dumps(meta).lower()   # no phase labels
     for k in ("profile", "radiation", "dh", "lapse", "oscillation", "wind"):
         assert (tmp_path / "nn" / f"{path.stem}_{k}.csv").exists()

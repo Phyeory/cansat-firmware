@@ -306,7 +306,7 @@ stream.
 
 ---
 
-## Expanded subsection text: NN dataset (LaTeX, paste-ready)
+## Expanded subsection text: NN dataset (historical phase-label version)
 
 ```latex
 \subsection{Data processing into the NN dataset}
@@ -367,7 +367,7 @@ $\times$ 958 samples with 115/9/9 windows.
 
 ---
 
-## Compressed subsection (the one above, halved)
+## Compressed subsection (the one above, halved — historical)
 
 ```latex
 \subsection{Data processing into the NN dataset}
@@ -391,7 +391,7 @@ statistics) with a metadata JSON and six binned side tables.
 
 ---
 
-## Compressed subsection, altitude-regression version (current)
+## Compressed subsection, altitude-regression version (superseded)
 
 ```latex
 \subsection{Data processing into the NN dataset}
@@ -418,26 +418,26 @@ side tables.
 
 ---
 
-## Compressed subsection, FINAL (altitude + band, no phase)
+## Compressed subsection, ozone-regression version (current)
 
 ```latex
 \subsection{Data processing into the NN dataset}
 
 The sensors log at their own rates with occasional gaps, so every channel is
-resampled onto one uniform 10\,Hz grid and gaps interpolated.  The trained
-model predicts \emph{altitude from atmospheric composition}: its inputs are
-the 14 environment-science channels (temperature, humidity, CO$_2$, ozone,
-UV, IR, illuminance, radiation, and the derived density, dew point and
-absolute humidity), and its labels are the Kalman-filtered altitude, both
-exact in metres (regression) and as 50\,m altitude-band classes
-(classification).  Barometric pressure is deliberately excluded from the
-inputs --- it is itself an altimeter ($P\!\to\!h$ is the barometric
-formula), so it would trivially leak the answer; the same guard excludes
-every altitude, velocity and attitude channel.  Channels are z-scored with
-the statistics stored in the dataset, and sliding windows of 10\,s turn the
-flight into training examples; the 70/15/15 train/validation/test split is
-made chronologically before windowing, so the network is tested on flight
-time it has never seen (no leakage).  One flight yields a \texttt{.npz}
-(atmospheric inputs, exact and banded altitude labels, windows, statistics)
-with a metadata JSON and six binned side tables.
+resampled onto one uniform 10\,Hz grid and gaps interpolated.  The supervised
+task follows the ozone hypothesis: atmospheric ozone concentration is a
+nonlinear function of altitude, temperature, pressure, humidity and solar
+radiation.  The model inputs are therefore the five hypothesis groups --- the
+Kalman-smoothed altitude, temperature, barometric pressure, relative humidity,
+and the solar-radiation channels (UV index/raw counts, IR/full-spectrum
+counts and illuminance) --- while CO$_2$, ionising radiation and the
+inertial/attitude/trajectory channels are excluded because they are not part
+of the hypothesis.  The regression label is the logged O3-B4 ozone
+concentration in ppb, normalised with statistics stored alongside the data.
+Channels are z-scored, and sliding windows of 10\,s turn the flight into
+training examples; the 70/15/15 train/validation/test split is made
+chronologically before windowing, so the network is tested on flight time it
+has never seen (no leakage).  One flight yields a \texttt{.npz} (hypothesis
+inputs, ozone labels, windows, statistics) with a metadata JSON and six
+binned side tables.
 ```

@@ -25,7 +25,7 @@ decisions): [`ARCHITECTURE.md`](ARCHITECTURE.md).
 | `ozone_estimator.py` | §3 ⚠ | O3-B4 electrode mV → ppb (needs the bench cal JSON) |
 | `derived_estimator.py` | §3 P6, WIND | oscillation FFT (dominant freq + amplitude) and horizontal drift per 50 m bin |
 | `plot_flight.py` | ⑤ PLOTS | every channel vs the KF-smoothed altitude (ascent solid / descent dashed) + the two compulsory plots + overview sheet |
-| `nn_dataset.py` | ④ → NN | uniform 10 Hz grid, z-score, sliding windows, chronological split → `.npz` + flat CSV + metadata JSON |
+| `nn_dataset.py` | ④ → NN | uniform 10 Hz grid, z-score, sliding windows, chronological split; hypothesis inputs (altitude, temperature, pressure, humidity, solar radiation) → ozone label → `.npz` + flat CSV + metadata JSON |
 | `test_kalman.py` | — | pytest suite: filter accuracy vs a synthetic noisy flight with known truth |
 
 Typical use:

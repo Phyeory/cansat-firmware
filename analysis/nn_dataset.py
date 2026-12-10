@@ -1,23 +1,32 @@
-"""Turn a CanSat flight log into a neural-network-ready dataset.
+"""Turn a CanSat flight log into an ozone-model training set.
 
 Pipeline: SD/ground log → KF stack (altitude, attitude, trajectory) → every
 channel + derived quantities resampled onto a uniform time grid → z-score
 normalisation (stats saved) → sliding windows → chronological train/val/test
 split → one .npz + one flat CSV + one metadata JSON per flight.
 
+The supervised task is the hypothesis:
+
+    Atmospheric ozone concentration is a nonlinear function of altitude,
+    temperature, pressure, humidity and solar radiation, and can be described
+    by a multivariable mathematical model.
+
+Model inputs are the channels in INPUT_GROUPS (altitude, temperature,
+pressure, humidity, solar radiation); the label is the logged O3-B4 ozone
+concentration (``o3``, ppb).
+
 Outputs (per log, in --out):
     <stem>_dataset.npz    X_seq [T,C] normalised · X_seq_raw [T,C] ·
-                          y_seq [T] phase label 0-4 · X_win [N,C,W] normalised
-                          (channels-first: transpose to [N,W,C] for TF/Keras) ·
-                          y_win [N] · mu, std [C] · win_train/win_val/win_test
-    <stem>_flat.csv       t + every raw (interpolated) channel + phase — for
-                          eyeballing in pandas
-    <stem>_metadata.json  channel order, normalisation stats, coverage,
-                          window/stride/split, phase legend
-
-Phase labels (estimated from the KF output, see flight_events + boost gate):
-    0 pad · 1 boost (powered ascent) · 2 coast (unpowered ascent) ·
-    3 descent · 4 landed
+                          X_input_seq [T,C_in] normalised model inputs ·
+                          y_o3 [T] ozone target · y_o3_n [T] normalised target ·
+                          X_win_<split> [N,C,W] all-channel windows ·
+                          X_win_inputs_<split> [N,C_in,W] model windows ·
+                          y_win_o3_<split> [N] · mu/std [C] · o3_mu/o3_sd
+                          (channels-first: transpose to [N,W,C] for TF/Keras)
+    <stem>_flat.csv       t + every raw (interpolated) channel + ozone label
+                          — for eyeballing in pandas
+    <stem>_metadata.json  channel order, input groups, normalisation stats,
+                          coverage, window/stride/split, hypothesis
 
     python3 nn_dataset.py SD_LOG.csv --out nn/ [--fs 10] [--window 100]
                               [--stride 5] [--pad-s 5]
@@ -50,14 +59,20 @@ ATT_COLS = ["roll_deg", "pitch_deg", "yaw_deg", "sigma_tilt_deg",
 TRAJ_COLS = ["p_N", "p_E", "p_D", "v_N", "v_E", "v_D", "sigma_p", "sigma_v"]
 EST_COLS = ["rho_kgm3", "t_dew_c", "abs_hum_gm3"]
 DER_COLS = ["dh_gps_baro", "osc_freq_hz", "osc_amp_dps"]
-# model INPUTS: environment-science channels only.  Pressure is excluded on
-# purpose (it is an altimeter: P -> h is the barometric formula, the task
-# would be trivial); altitude/velocity/attitude/trajectory channels are
-# labels or auxiliary, never environment inputs.
-ENV_INPUTS = ["temp_c", "rh_pct", "sht_temp_c", "co2_ppm", "o3", "uv_index",
-              "uv_raw", "ir_counts", "full_counts", "lux", "rad_cps",
-              "rho_kgm3", "t_dew_c", "abs_hum_gm3"]
-BAND_M = 50.0                 # altitude-band width for the classification label
+# Hypothesis predictors, grouped by the physical variable they represent.
+# Only these five groups feed the model; ozone itself, CO2, ionising radiation
+# (rad_cps), battery/health/sequence and the inertial/attitude/trajectory
+# channels are not hypothesis inputs.
+INPUT_GROUPS = {
+    "altitude": ["h_smooth"],
+    "temperature": ["temp_c"],
+    "pressure": ["pressure_hpa"],
+    "humidity": ["rh_pct"],
+    "solar_radiation": ["uv_index", "uv_raw", "ir_counts", "full_counts",
+                        "lux"],
+}
+INPUT_COLS = [c for cols in INPUT_GROUPS.values() for c in cols]
+LABEL_COL = "o3"              # O3-B4 concentration, ppb as logged
 
 
 def build_features(d: CanSatData, pad_s: float = 5.0):
@@ -132,7 +147,7 @@ def resample_grid(df: pd.DataFrame, fs: float) -> tuple[np.ndarray, np.ndarray, 
 
 
 def build_dataset(d: CanSatData, fs: float = 10.0, window: int = 100,
-                  stride: int = 5, pad_s: float = 5.0, band_m: float = BAND_M,
+                  stride: int = 5, pad_s: float = 5.0,
                   split=(0.7, 0.15, 0.15)) -> dict:
     """Full pipeline → dict of arrays + metadata (saved by main)."""
     feats, aux = build_features(d, pad_s=pad_s)
@@ -145,15 +160,29 @@ def build_dataset(d: CanSatData, fs: float = 10.0, window: int = 100,
     sd[sd < 1e-9] = 1.0
     Xn = ((X - mu) / sd).astype(np.float32)
 
-    # --- the task: atmospheric composition -> altitude -------------------
-    env_names = [c for c in ENV_INPUTS if c in channels]
-    env_idx = [channels.index(c) for c in env_names]
-    X_env = Xn[:, env_idx]                        # normalised env inputs
-    y_alt = X[:, channels.index("h_smooth")].astype(np.float32)  # metres
-    alt_mu, alt_sd = float(y_alt.mean()), float(y_alt.std() or 1.0)
-    y_alt_n = ((y_alt - alt_mu) / alt_sd).astype(np.float32)
-    n_bands = max(1, int(np.ceil(max(float(y_alt.max()), 1.0) / band_m)))
-    y_band = np.clip((y_alt // band_m).astype(np.int16), 0, n_bands - 1)
+    # --- the task: hypothesis variables -> ozone concentration -----------
+    if LABEL_COL not in channels:
+        raise ValueError(
+            f"log is missing the ozone label channel {LABEL_COL!r}")
+    input_groups = {g: [c for c in cols if c in channels]
+                    for g, cols in INPUT_GROUPS.items()}
+    missing_groups = [g for g, cols in input_groups.items() if not cols]
+    if missing_groups:
+        raise ValueError(
+            "log is missing the hypothesis input group(s): "
+            + ", ".join(missing_groups))
+    input_names = [c for c in INPUT_COLS if c in channels]
+    input_idx = [channels.index(c) for c in input_names]
+    X_inputs = Xn[:, input_idx]                   # normalised model inputs
+
+    y_o3 = X[:, channels.index(LABEL_COL)].astype(np.float32)
+    finite = np.isfinite(y_o3)
+    if not finite.any():
+        raise ValueError(f"label channel {LABEL_COL!r} has no finite values")
+    if not finite.all():
+        y_o3 = np.where(finite, y_o3, float(y_o3[finite].mean()))
+    o3_mu, o3_sd = float(y_o3.mean()), float(y_o3.std() or 1.0)
+    y_o3_n = ((y_o3 - o3_mu) / o3_sd).astype(np.float32)
 
     # chronological split BEFORE windowing — no leakage across segments
     T = len(grid)
@@ -162,33 +191,30 @@ def build_dataset(d: CanSatData, fs: float = 10.0, window: int = 100,
 
     W = min(window, T)
     wins = {k: [] for k in segs}
-    wenv = {k: [] for k in segs}
-    yalt = {k: [] for k in segs}
-    ybnd = {k: [] for k in segs}
+    winputs = {k: [] for k in segs}
+    yo3 = {k: [] for k in segs}
     for k, (a, b) in segs.items():
         for s in range(a, max(a, b - W + 1), stride):
             if s + W <= b:
-                wins[k].append(Xn[s:s + W].T)      # [C, W] channels-first
-                wenv[k].append(X_env[s:s + W].T)   # env-only model input
-                yalt[k].append(y_alt[s + W - 1])   # exact altitude, metres
-                ybnd[k].append(y_band[s + W - 1])  # altitude band class
+                wins[k].append(Xn[s:s + W].T)        # [C, W] channels-first
+                winputs[k].append(X_inputs[s:s + W].T)  # model input window
+                yo3[k].append(y_o3[s + W - 1])       # ozone at window end
 
     X_win = {k: np.stack(v) if v else np.zeros((0, len(channels), W), np.float32)
              for k, v in wins.items()}
-    X_win_env = {k: np.stack(v) if v else np.zeros((0, len(env_names), W),
-                                                   np.float32)
-                 for k, v in wenv.items()}
-    y_win_alt = {k: np.array(v, dtype=np.float32) for k, v in yalt.items()}
-    y_win_band = {k: np.array(v, dtype=np.int16) for k, v in ybnd.items()}
+    X_win_inputs = {k: np.stack(v) if v else np.zeros((0, len(input_names), W),
+                                                     np.float32)
+                    for k, v in winputs.items()}
+    y_win_o3 = {k: np.array(v, dtype=np.float32) for k, v in yo3.items()}
 
     return dict(
         grid=grid, X_raw=X, X_seq=Xn,
         channels=channels, mu=mu, std=sd, coverage=cov,
         window=W, stride=stride, fs=fs, split=segs,
         X_win=X_win, _d=d, _aux=aux,
-        env_names=env_names, X_env=X_env, y_alt=y_alt, y_alt_n=y_alt_n,
-        alt_mu=alt_mu, alt_sd=alt_sd, X_win_env=X_win_env, y_win_alt=y_win_alt,
-        band_m=band_m, n_bands=n_bands, y_band=y_band, y_win_band=y_win_band,
+        input_groups=input_groups, input_names=input_names, X_inputs=X_inputs,
+        y_o3=y_o3, y_o3_n=y_o3_n, o3_mu=o3_mu, o3_sd=o3_sd,
+        X_win_inputs=X_win_inputs, y_win_o3=y_win_o3,
     )
 
 
@@ -200,8 +226,6 @@ def main(argv=None) -> int:
     ap.add_argument("--window", type=int, default=100, help="window samples")
     ap.add_argument("--stride", type=int, default=5)
     ap.add_argument("--pad-s", type=float, default=5.0)
-    ap.add_argument("--band-m", type=float, default=BAND_M,
-                    help="altitude band width for the classification label, m")
     a = ap.parse_args(argv)
 
     d = CanSatData(a.log)
@@ -209,26 +233,23 @@ def main(argv=None) -> int:
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     ds = build_dataset(d, fs=a.fs, window=a.window, stride=a.stride,
-                       pad_s=a.pad_s, band_m=a.band_m)
+                       pad_s=a.pad_s)
 
     np.savez_compressed(
         out / f"{stem}_dataset.npz",
         X_seq=ds["X_seq"], X_seq_raw=ds["X_raw"].astype(np.float32),
         t_grid=ds["grid"].astype(np.float32),
         mu=ds["mu"].astype(np.float32), std=ds["std"].astype(np.float32),
-        # the task: atmospheric composition -> exact altitude / altitude band
-        X_env_seq=ds["X_env"], y_alt=ds["y_alt"], y_alt_n=ds["y_alt_n"],
-        alt_mu=np.float32(ds["alt_mu"]), alt_sd=np.float32(ds["alt_sd"]),
-        y_band=ds["y_band"], band_m=np.float32(ds["band_m"]),
+        # the task: hypothesis variables -> ozone concentration (ppb)
+        X_input_seq=ds["X_inputs"], y_o3=ds["y_o3"], y_o3_n=ds["y_o3_n"],
+        o3_mu=np.float32(ds["o3_mu"]), o3_sd=np.float32(ds["o3_sd"]),
         **{f"X_win_{k}": v for k, v in ds["X_win"].items()},
-        **{f"X_win_env_{k}": v for k, v in ds["X_win_env"].items()},
-        **{f"y_win_alt_{k}": v for k, v in ds["y_win_alt"].items()},
-        **{f"y_win_band_{k}": v for k, v in ds["y_win_band"].items()},
+        **{f"X_win_inputs_{k}": v for k, v in ds["X_win_inputs"].items()},
+        **{f"y_win_o3_{k}": v for k, v in ds["y_win_o3"].items()},
     )
     flat = pd.DataFrame(ds["X_raw"], columns=ds["channels"])
     flat.insert(0, "t", ds["grid"].round(2))
-    flat["alt_m"] = ds["y_alt"]
-    flat["alt_band"] = ds["y_band"]
+    flat["o3_label"] = ds["y_o3"]
     flat.to_csv(out / f"{stem}_flat.csv", index=False, float_format="%.4f")
 
     # the binned/aggregated §3 tables ride along, so one folder holds
@@ -248,15 +269,21 @@ def main(argv=None) -> int:
     meta = {
         "source_log": a.log, "fs_hz": ds["fs"], "window": ds["window"],
         "stride": ds["stride"],
-        "task": "predict altitude from atmospheric composition: exact "
-                "altitude (regression, y_alt m) or altitude band "
-                "(classification, y_band, band_m classes)",
-        "env_input_channels": ds["env_names"],
-        "label": "y_alt = h_smooth in metres (y_alt_n normalised with "
-                 "alt_mu/alt_sd); y_band = floor(y_alt / band_m)",
-        "band_m": ds["band_m"], "n_bands": ds["n_bands"],
-        "excluded_from_inputs": "pressure_hpa and every altitude/velocity/"
-                                "attitude/trajectory channel (leak guards)",
+        "task": "predict ozone concentration from altitude, temperature, "
+                "pressure, humidity and solar radiation (nonlinear "
+                "multivariable regression)",
+        "hypothesis": "Atmospheric ozone concentration is a nonlinear "
+                      "function of altitude, temperature, pressure, "
+                      "humidity and solar radiation, and can be described "
+                      "by a multivariable mathematical model.",
+        "input_groups": ds["input_groups"],
+        "input_channels": ds["input_names"],
+        "label": "y_o3 = o3 in ppb (O3-B4 as logged; y_o3_n normalised "
+                 "with o3_mu/o3_sd)",
+        "excluded_from_inputs": "o3 (the label), co2_ppm, rad_cps "
+                                "(ionising radiation), battery/health/seq, "
+                                "inertial/attitude/trajectory channels and "
+                                "every other non-hypothesis channel",
         "channels": ds["channels"], "n_samples": len(ds["grid"]),
         "n_windows": {k: int(len(ds["X_win"][k])) for k in ds["X_win"]},
         "split_segments_samples": {k: [int(v[0]), int(v[1])]
@@ -265,12 +292,14 @@ def main(argv=None) -> int:
         "normalisation": "X_norm = (X − mu) / std, per channel, from the full flight",
         "mu": ds["mu"].tolist(), "std": ds["std"].tolist(),
         "shapes": {"X_seq": list(ds["X_seq"].shape),
-                   "X_win": [None, len(ds["channels"]), ds["window"]]},
+                   "X_input_seq": list(ds["X_inputs"].shape),
+                   "X_win": [None, len(ds["channels"]), ds["window"]],
+                   "X_win_inputs": [None, len(ds["input_names"]),
+                                    ds["window"]]},
         "side_tables": [f"{stem}_{k}.csv" for k in side],
         "lapse_rate_c_per_km": None if np.isnan(gamma) else float(gamma),
-        "note": "X_win / X_win_env are channels-first [N, C, W]; transpose "
-                "for TF/Keras. Pressure is excluded from env inputs on "
-                "purpose (it is an altimeter). The binned §3 tables "
+        "note": "X_win / X_win_inputs are channels-first [N, C, W]; "
+                "transpose for TF/Keras. The binned §3 tables "
                 "(profile/radiation/dh/lapse/oscillation/wind) sit "
                 "alongside as CSVs.",
     }
