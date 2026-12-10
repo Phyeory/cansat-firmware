@@ -1,6 +1,4 @@
 matplotlib
 numpy
 pandas
-platformio
-pyserial
 pytest

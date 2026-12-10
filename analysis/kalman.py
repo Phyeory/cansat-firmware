@@ -200,7 +200,7 @@ def _ffill_cols(A: np.ndarray) -> np.ndarray:
 def pad_zero(h: np.ndarray, t: np.ndarray, pad_s: float) -> float:
     """Barometric offset: mean raw altitude over the pre-launch pad window.
 
-    The firmware's alt_m is referenced to sea level (bmp581.c); every offline
+    The logged alt_m is referenced to sea level; every offline
     estimate works AGL (above ground level) by subtracting the pad mean."""
     n = max(3, int(np.searchsorted(t, pad_s)))
     return float(np.nanmean(h[:min(n, max(3, len(h) // 10))]))

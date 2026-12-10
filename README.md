@@ -1,158 +1,88 @@
-# Celestium CanSat Firmware
+# Celestium CanSat — offline data processing
 
-Firmware for the Brighton College **Celestium** CanSat (UK CanSat 2026-27),
-running on an **STM32G474RE** on a custom PCB, configured with
-**STM32CubeMX**.
+Post-flight (offline) processing for the Brighton College **Celestium**
+CanSat (UK CanSat 2026-27): load a recovered flight log, run the offline
+Kalman/RTS filter stack, derive the science products, plot them, and build
+the neural-network training set.
 
-**Language/toolchain: bare C on STM32 HAL, built with PlatformIO.**
-The board is configured in `stm32g474.ioc` (CubeMX); the firmware talks to
-the peripherals directly (`HAL_I2C`, `HAL_SPI`, `HAL_UART`, `HAL_ADC`,
-`HAL_TIM`) with small self-contained drivers: no Arduino layer, no heavy
-vendor libraries. Embedded protocols in use: **SPI** (IMU, magnetometer,
-barometer, SD), **I²C** (UV/light/CO₂/environment), **UART** (GPS, E22
-telemetry, debug), **PWM** (servos), analog **ADC** (O3 cell, battery).
+**This repository no longer contains any online/flight code.** Everything
+that ran on the CanSat during flight — and everything that simulated or
+tested that code — has been deleted (see below). What remains is the
+offline Python pipeline in [`analysis/`](analysis/), plus the design and
+report documents.
 
-## Hardware
+## What was removed (online code)
 
-| Subsystem | Part | Interface / pins |
-|---|---|---|
-| Main computer | STM32G474RE @ 170 MHz | |
-| Temp + pressure (primary) | Bosch **BMP581** | SPI1, CS PA8 (mode 3) |
-| UV radiation | LTR390 | I²C1 @ 0x53 |
-| IR / light | TSL2591 | I²C1 @ 0x29 |
-| CO₂ | SCD30 | I²C1 @ 0x61 |
-| Ozone | Alphasense O3-B4 | ADC (PA0 work / PA1 aux, differential) |
-| IMU (accel + gyro) | ST **LSM6DSV** | SPI1, CS PB0 (mode 3) |
-| Magnetometer | Melexis **MLX90395** | SPI1, CS PB1 (mode 3) |
-| Humidity + 2nd temp | Sensirion SHT45 | I²C1 @ 0x44 |
-| Radiation counter | BPW34 S-Z + comparator | EXTI PB10 (falling-edge pulses) |
-| GPS | u-blox SAM-M8Q | USART1 (PA9/PA10) NMEA 9600 |
-| Telemetry | EBYTE **E22-900T22D** 868.125 MHz | USART3 (PC10/PC11) transparent UART |
-| Logging | microSD | SPI2 (PB13-15), PB12 CS |
-| Actuation | 4× spoiler servos | TIM8 CH1-4 (PC6-PC9), 50 Hz PWM |
-| Battery monitor | 2:1 divider | ADC PC4 |
+Deleted from this repository (recoverable from git history):
 
-PCB schematic and bring-up checklist: [`WIRING.md`](WIRING.md).
+- `src/` — the STM32 firmware: flight loop (`main.c`), peripheral/clock
+  init (`board.c`), pin map (`config.h`), interrupt handlers, and every
+  sensor/actuator driver: BMP581 barometer, LSM6DSV IMU, MLX90395
+  magnetometer, LTR390 UV, TSL2591 light, SCD30 CO₂, SHT45 humidity,
+  SAM-M8Q GPS (incl. its UART ISR), BPW34 radiation counter, ADC reads
+  (O₃ cell, battery), I²C/SPI bus helpers, spoiler **servos**, E22 radio,
+  onboard SD logging and onboard telemetry formatting.
+- `inc/stm32g4xx_hal_conf.h`, `stm32g474.ioc` (CubeMX board config) and
+  `platformio.ini` (firmware + host-test builds).
+- `test/` — host unit tests and the stub-HAL / fake-device harness used
+  only to test the deleted firmware drivers.
+- `sim/` — the host flight simulator that ran the firmware superloop
+  against fake sensors, and its round-trip check.
+- `ground-station/station.py` — the live, in-flight E22 ground station.
+- `TESTING.md` / `WIRING.md` — instructions for the deleted firmware
+  build/test harness and flight-hardware wiring.
 
-The pin map lives in [`src/config.h`](src/config.h) and is mirrored in
-[`stm32g474.ioc`](stm32g474.ioc). Edit **both** when the PCB changes.
+Nothing in this repo can initialise, sample, actuate, log from, or
+transmit from the CanSat any more. The historical log formats are kept
+only as *data schemas* in `analysis/cansat_data.py` (`PACKET_MAP` /
+`SD_MAP`), so previously recorded SD CSVs, ground-station CSVs and JSONL
+telemetry still parse.
 
-## Missions
+## Offline pipeline (`analysis/`)
 
-- **Primary**: temperature + pressure → altitude, transmitted **once per
-  second** as JSON over the E22 (rule-compliant, frequency alterable).
-- **Secondary**: atmospheric radiation & gas profiling: UV/IR intensity and
-  CO₂/O₃ concentration vs altitude, plus motion profiling (LSM6DSV IMU,
-  MLX90395 magnetometer), humidity (SHT45 → dew point / absolute humidity
-  post-flight) and BPW34 radiation pulse counting. Full 10 Hz stream goes to
-  SD so data survives a telemetry drop; the 1 Hz downlink also carries
-  accel, gyro, RH and pulses-per-second for live monitoring.
+Every estimator takes a `CanSatData` (SD log, ground CSV or JSONL — see
+`cansat_data.py`) and returns a pandas DataFrame; every one is also a CLI.
+numpy/pandas only, no scipy. System diagram and design decisions:
+[`analysis/ARCHITECTURE.md`](analysis/ARCHITECTURE.md).
 
-**Estimation status:** there is **no EKF in the firmware**. The online
-baro/accel KF and the offline attitude/trajectory EKFs are design targets in
-[`docs/DATA-PIPELINE.md`](docs/DATA-PIPELINE.md) §6 and
-[`docs/KALMAN-NOISE.md`](docs/KALMAN-NOISE.md), not implemented code. The
-firmware currently logs raw sensor data only.
+| Script | What it computes |
+|---|---|
+| `cansat_data.py` | loader: SD CSV / ground CSV / JSONL → canonical columns; `get_vel` = Δh/Δt central difference + median filter |
+| `kalman.py` | offline KF stack: linear KF `[h,v,b]` + RTS smoother (altitude/velocity), MEKF (attitude), error-state EKF + RTS (trajectory), flight events — each importable *and* a CLI subcommand |
+| `atmosphere_estimator.py` | air density; lapse rate; dew point; absolute humidity |
+| `profile_estimator.py` | 50 m-binned science-channel means; radiation count rate; GNSS−baro Δh |
+| `ozone_estimator.py` | O3-B4 electrode mV → ppb (needs the bench cal JSON) |
+| `derived_estimator.py` | oscillation FFT (dominant freq + amplitude) and horizontal drift per 50 m bin |
+| `plot_flight.py` | every channel vs the KF-smoothed altitude (ascent solid / descent dashed) + the two compulsory plots + overview sheet |
+| `nn_dataset.py` | uniform 10 Hz grid, z-score, sliding windows, chronological split; hypothesis inputs (altitude, temperature, pressure, humidity, solar radiation) → ozone label → `.npz` + flat CSV + metadata JSON |
+| `test_kalman.py` | pytest suite: filter accuracy vs a synthetic noisy flight with known truth |
 
-## Getting started (CubeMX workflow)
-
-1. **Configure the board**: open `stm32g474.ioc` in STM32CubeMX, verify the
-   pin assignments against the PCB, press **GENERATE CODE** (Toolchain:
-   "Generate peripheral initialization as a pair of .c/.h files").
-2. **Build & flash from here**:
+Typical use:
 
 ```bash
-python3 -m pip install -r requirements.txt  # one-time
-pio run                            # compiles everything
-pio run -t upload                  # flash via ST-Link
-pio device monitor                 # live debug output (115200, USART2)
+python3 -m pip install -r requirements.txt   # one-time
+python3 analysis/kalman.py altitude SD_LOG.csv --csv out/   # h, v (+ attitude first)
+python3 analysis/kalman.py attitude SD_LOG.csv --csv out/
+python3 analysis/kalman.py trajectory SD_LOG.csv --csv out/
+python3 analysis/kalman.py events SD_LOG.csv
+python3 analysis/plot_flight.py SD_LOG.csv --out plots/
+python3 analysis/nn_dataset.py SD_LOG.csv --out nn/
+python3 analysis/atmosphere_estimator.py SD_LOG.csv --csv out/
+python3 analysis/profile_estimator.py SD_LOG.csv --phase descent --dh
+python3 analysis/ozone_estimator.py SD_LOG.csv --sens 0.85 --zero 2.0 --save-cal o3cal.json
+
+python3 -m pytest analysis/test_kalman.py -q   # offline accuracy suite
 ```
-
-CubeMX regeneration only replaces the peripheral init (mirrored in
-`src/board.c`). The drivers in `src/` are yours and won't be touched.
-
-> **SD logging**: enable the FatFS middleware in CubeMX (with an SPI
-> transport), then build with `-DHAS_FATFS` (add to `build_flags`). Without
-> it `sdlog.c` compiles as a no-op so the rest of the firmware still runs.
 
 ## Repository layout
 
 ```
-stm32g474.ioc          CubeMX board configuration (open this in CubeMX)
-platformio.ini         toolchain (STM32G474RE, STM32Cube HAL)
-inc/                   stm32g4xx_hal_conf.h, HAL module selection
-src/config.h           pin map & flight constants (edit for the PCB)
-src/board.c/.h         clock tree + all peripheral init (CubeMX mirror)
-src/main.c             flight loop: 10 Hz sampling, 1 Hz telemetry
-src/bmp581.c/.h        BMP581 barometer driver (SPI, calibrated 24-bit words)
-src/lsm6dsv.c/.h       LSM6DSV IMU driver (SPI, 120 Hz, ±8 g / ±2000 dps)
-src/ltr390.c/.h        LTR390 UV driver
-src/tsl2591.c/.h       TSL2591 light driver
-src/scd30.c/.h         SCD30 CO2 driver (I2C, CRC-checked)
-src/gps_sam_m8q.c/.h   SAM-M8Q NMEA parser (RMC/GGA) over USART1
-src/radio_e22.c/.h     E22-900T22D transparent-UART telemetry driver
-src/spi_dev.c/.h       shared SPI1 chip-select/transfer helper
-src/sdlog.c/.h         FatFs SD logging (no-op until HAS_FATFS)
-src/servos.c/.h        spoiler servo PWM on TIM8
-src/adc_read.c/.h      polled ADC helper (O3-B4, battery)
-src/telemetry.c/.h     JSON downlink + CSV packet formats
-src/stm32g4xx_it.c     interrupt handlers (SysTick/HAL tick)
-ground-station/        station.py (CSV + live plot; reads the E22 USB module)
+analysis/            offline post-flight pipeline (the code that remains)
+docs/                data-pipeline and Kalman-noise design documents
+data.md              historical project notes
+cansat-budget.*      budget documents
+pdr-publication.*    PDR publication sources/output
 ```
-
-## Ground station
-
-The ground station uses the **E22-900T22U**, the USB-packaged sibling of the
-flight radio. It arrives as a virtual serial port and outputs each transparent
-UART packet as a JSON line. No Pico/RFM96W bridge is needed.
-`ground-station/station.py` reads those lines and produces the two
-rule-required deliverables live (altitude vs time and temperature vs
-altitude), plus a CSV for post-processing. It also counts lost packets and
-shows which sensors are healthy. If the USB module also emits RSSI/SNR, add
-them as `rssi`/`snr` keys; the plotter falls back to zero otherwise.
-
-```bash
-python3 -m pip install -r requirements.txt  # one-time
-python3 ground-station/station.py --list          # find the port
-python3 ground-station/station.py /dev/tty.usbmodem*
-```
-
-VS Code will recommend the embedded C/C++ and Python extensions from
-`.vscode/extensions.json` when the repository is opened.
-
-## Rules notes (2026-27)
-
-- Telemetry is exactly 1 Hz, enforced by `TELEMETRY_PERIOD_MS` in `config.h`.
-- Radio frequency is a **module setting** (`E22_FREQ_HZ` records the intended
-  value), alterable with EBYTE's tool and declared at launch (Rule 14),
-  default **868.125 MHz**.
-- Radio power is **14 dBm** (`E22_TX_POWER_DBM` records it), the
-  868.0–868.6 MHz UK limit. The E22 must be configured for 62.5 kbps
-  transparent mode; the firmware only writes bytes to USART3.
-- Data redundancy: every transmitted packet is also written to the SD card.
-- **Open RF check:** the JSON packet is ~200 B typical / ~250 B worst case.
-  At 62.5 kbps that is ~26–32 ms of airtime, i.e. ~2.6–3.2 % duty at 1 Hz,
-  above the 1 % limit for 868.0–868.6 MHz. The SD log is unaffected; if the
-  rules are enforced strictly, the downlink needs a compact (≤78 B) packet
-  or a different band.
-
-## Pre-flight TODOs
-
-- [ ] Set the PB8/BOOT0 option bytes on every board (see `WIRING.md`).
-- [ ] Verify `stm32g474.ioc` pins against the final PCB, regenerate in CubeMX.
-- [ ] Configure the E22-900T22D: 868.125 MHz, 14 dBm, 62.5 kbps, transparent
-      mode (EBYTE tool or C0 command mode) and match the ground E22-900T22U.
-- [ ] Confirm the 3.0 V rail (`VREF_V` in `config.h`) against the assembled
-      board before trusting the ADC-derived O3/battery values.
-- [ ] Bench-calibrate the O3-B4 constants (`O3_MV_PER_PPB`, `O3_ZERO_MV`).
-- [ ] Set `SEA_LEVEL_PRESSURE_HPA` from a launch-day barometer reading.
-- [ ] Enable + test FatFS/SD logging (`-DHAS_FATFS`).
-- [ ] Descent state machine + spoiler-deploy trigger logic (servos are
-      ready; the trigger decision is the remaining flight-code task).
-      *(2026-11-07: the fin/petal brake system is archived — the competition
-      descent is chute-only at ~10 m/s, statically stable with no descent-control
-      hardware. Servo trigger logic on hold unless the v2 petal brake is revived;
-      the chute-only state machine reduces to apogee → landing → power-down.)*
 
 ## Licence
 

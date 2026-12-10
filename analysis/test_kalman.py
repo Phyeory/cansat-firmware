@@ -1,7 +1,7 @@
 """Tests for analysis/kalman.py — the §6 offline filters, validated against truth.
 
 Runs each filter on a synthetic flight with known ground truth: the same
-profile as sim/world.c (pad 5 s → 3 s boost → coast → −10 m/s chute descent),
+profile as the former flight simulator (pad 5 s → 3 s boost → coast → −10 m/s chute descent),
 realistic sensor noise from docs/KALMAN-NOISE.md §0 (BMP581 0.21 Pa, LSM6DSV
 90 µg/√Hz + 2.8 mdps/√Hz + offsets, MLX90395 3 µT, SAM-M8Q 2.5 m CEP), plus
 the ugly real-world bits: sensor biases, a baro/GNSS altitude offset, and a
@@ -32,7 +32,7 @@ SD_HEADER = ("t_ms,temp_c,pressure_hpa,alt_m,uv_raw,uv_index,ir_counts,"
 # ----------------------------------------------------------- synthetic flight -------
 
 def _profile(apogee=750.0, burn_s=3.0, pad_s=5.0, descent=10.0, t_end=None):
-    """Kinematic truth: same profile family as sim/world.c."""
+    """Kinematic truth: same profile family as the former flight simulator."""
     g = G0
     if apogee <= 0 or burn_s <= 0:               # static/pad-only profile
         a_boost = 0.0
@@ -229,7 +229,7 @@ def test_velocity_rts(tmp_path):
     attitude-rotated control is what makes v accurate — the z-only §1 online
     recipe degrades exactly as it should offline.
 
-    The truth model (sim/world.c) switches chute and touchdown with an
+    The truth model switches chute and touchdown with an
     *instant* 10 m/s Δv — no physical deceleration.  Any smooth process model
     smears such a step over ±1–2 s (correct behaviour), so the accuracy metric
     excludes those two grace windows."""

@@ -55,8 +55,8 @@ of every stage is in the tables below.
 **Read it as**: green = sensors → orange = log files → red = canonical loader →
 purple = the filter stack (each filter feeds the next: attitude → altitude →
 trajectory) → cyan = the three deliverable families → pink = NN training.
-The KF stack replaces nothing onboard: firmware still logs raw 10 Hz data and
-the SD copy is the single source of truth (a telemetry drop can't lose it).
+The KF stack is purely offline: it consumes the raw 10 Hz log recorded during
+flight, which is the single source of truth (a telemetry drop can't lose it).
 
 ## 2. What gets filtered and what doesn't
 
@@ -117,7 +117,7 @@ python3 analysis/nn_dataset.py  SD_LOG.csv --out nn/          # NN-ready set
   trajectory filter needs both (initial attitude + per-step gyro bias).
 - **Zero-order-hold alignment**: the sample at t is treated as the input over
   `[t, t+dt)` — every filter applies input `k−1` over the interval ending at
-  `k`, matching how the firmware samples.  Without this, each flight-phase
+  `k`, matching the recorded sampling.  Without this, each flight-phase
   boundary injects a one-sample acceleration error (~±3.6 m/s in boost).
 - **Offline σ_a = 0.5 m/s²**, not the doc's 0.05: the online value protects
   the filter through chute snatch; the smoother holds the whole record and
@@ -127,13 +127,13 @@ python3 analysis/nn_dataset.py  SD_LOG.csv --out nn/          # NN-ready set
   information along the field direction (R_acc is rank 2 by design) — the
   gain needs `pinv` + a tiny regulariser along the null direction, or the
   round-off blows up and corrupts the gyro-bias estimate.
-- **Unphysical truth transitions** (sim deploys the chute and lands with an
+- **Unphysical truth transitions** (the synthetic truth deploys the chute and lands with an
   *instant* 10 m/s Δv): any smooth process model smears such steps over
   ±1–2 s — that is correct behaviour, and the accuracy metrics exclude those
   grace windows rather than pretending otherwise.
 - **GNSS altitude is re-referenced** to the baro pad-zero frame by the median
   GNSS−baro Δh before it enters the trajectory filter (MSL vs AGL mismatch).
-- Firmware `alt_m` is sea-level-referenced (bmp581.c); every filter works
+- The logged `alt_m` is sea-level-referenced; every filter works
   **AGL** after subtracting the pre-launch pad mean.
 
 ## 6. Glossary

@@ -153,7 +153,7 @@ class CanSatData:
     def get_gps(self, t=None, max_age_s: float = 5.0):
         """(lat, lon, alt_m) from the nearest fix within max_age_s of the
         requested time; None before the first fix or if the fix is stale.
-        The firmware reports 0 satellites until it has a lock."""
+        Historical logs report 0 satellites until there is a lock."""
         ok = (self.df["sats"].fillna(0) > 0) & self.df["lat"].notna()
         if not ok.any():
             return None

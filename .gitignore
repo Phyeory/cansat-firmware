@@ -1,13 +1,6 @@
-# PlatformIO
-.pio
-.pioenvs
-.piolibdeps
 .vscode/
+.venv/
+.pytest_cache/
 __pycache__/
 *.pyc
 .DS_Store
-flight_*.csv
-
-# Host flight simulator
-sim/build/
-sim/out/
