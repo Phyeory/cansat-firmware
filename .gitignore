@@ -4,3 +4,19 @@
 __pycache__/
 *.pyc
 .DS_Store
+
+# STM32CubeMX regeneration scratch / EWARM build artefacts
+MXTmpFiles/
+EWARM/*/Exe/
+EWARM/*/Obj/
+EWARM/*/List/
+cubemx.log
+gen.txt
+
+# CMSIS packs CubeMX copies but the HAL build does not use (~45 MB of
+# DSP-Lib test suites, examples and prebuilt libs; regenerated on demand)
+Drivers/CMSIS/DSP/
+Drivers/CMSIS/NN/
+Drivers/CMSIS/RTOS/
+Drivers/CMSIS/RTOS2/
+Drivers/CMSIS/docs/
