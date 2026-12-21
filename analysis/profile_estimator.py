@@ -9,15 +9,27 @@ import pandas as pd
 
 from cansat_data import CanSatData
 
-SCIENCE = ("temp_c", "pressure_hpa", "rh_pct", "co2_ppm", "o3",
-           "uv_index", "uv_raw", "ir_counts", "full_counts", "lux",
-           "rad_cps")
+SCIENCE = ("temp_c", "pressure_hpa", "bme_temp_c", "bme_pressure_hpa",
+           "rh_pct", "sht_temp_c", "sht_rh_pct", "gas_resistance_ohm",
+           "co2_ppm", "voc_ppb",
+           "bsec_iaq", "bsec_static_iaq", "bsec_bvoc_equivalent_ppm",
+           "bsec_co2_equivalent_ppm")
 
 
 def gnss_baro_dh(d: CanSatData) -> pd.DataFrame:
     """Node ERR: Δh = h_GNSS − h_baro, NaN where there is no fix
     (sats > 0, same rule as cansat_data.get_gps)."""
-    fix = (d.df["sats"].fillna(0) > 0).to_numpy()
+    required = {"gps_alt_m", "alt_m"}
+    has_pressure = any(name in d.df for name in ("pressure_hpa", "bme_pressure_hpa"))
+    if not required.issubset(d.df.columns) or not has_pressure:
+        raise ValueError("GNSS/barometer difference requires GNSS and pressure-derived altitude")
+    fix = d.df["gps_alt_m"].notna().to_numpy()
+    if "lat" in d.df:
+        fix &= d.df["lat"].notna().to_numpy()
+    if "lon" in d.df:
+        fix &= d.df["lon"].notna().to_numpy()
+    if "sats" in d.df:
+        fix &= (d.df["sats"].fillna(0) > 0).to_numpy()
     dh = d.df["gps_alt_m"].to_numpy(float) - d.df["alt_m"].to_numpy(float)
     dh[~fix] = np.nan
     return pd.DataFrame({"t": d.t, "dh_m": dh})
@@ -29,15 +41,21 @@ def binned_profile(d: CanSatData, bin_m: float = 50.0, channels=None,
     <channel>_mean for every requested channel present in the log.
     phase: 'all' | 'ascent' | 'descent' (split at the raw altitude peak —
     science profiles usually want 'descent')."""
+    if "alt_m" not in d.df:
+        raise ValueError("altitude profile requires pressure- or GPS-derived altitude")
     alt = d.df["alt_m"].to_numpy(float)
+    finite_alt = np.isfinite(alt)
+    if not finite_alt.any():
+        raise ValueError("altitude profile has no finite altitude samples")
     m = np.ones(len(d.t), bool)
     if phase != "all":
         i_ap = int(np.nanargmax(alt))
         m = (np.arange(len(d.t)) <= i_ap) if phase == "ascent" \
             else (np.arange(len(d.t)) > i_ap)
-    chans = [c for c in (channels or SCIENCE) if c in d.df.columns]
-    edges = np.arange(np.floor(np.nanmin(alt) / bin_m) * bin_m,
-                      np.nanmax(alt) + bin_m, bin_m)
+    chans = [c for c in (SCIENCE if channels is None else channels)
+             if c in d.df.columns]
+    edges = np.arange(np.floor(np.nanmin(alt[finite_alt]) / bin_m) * bin_m,
+                      np.nanmax(alt[finite_alt]) + bin_m, bin_m)
     which = np.digitize(alt, edges) - 1
     rows = []
     for k in range(len(edges) - 1):
@@ -51,16 +69,6 @@ def binned_profile(d: CanSatData, bin_m: float = 50.0, channels=None,
                     row[f"{c}_mean"] = float(v.mean())
             rows.append(row)
     return pd.DataFrame(rows)
-
-
-def radiation_profile(d: CanSatData, bin_m: float = 50.0,
-                      min_n: int = 3) -> pd.DataFrame:
-    """Node RADC: rad_cps mean per altitude bin for the
-    count-rate-vs-altitude plot (P7)."""
-    prof = binned_profile(d, bin_m, ["rad_cps"], min_n)
-    if prof.empty:
-        return prof
-    return prof[["bin_m", "n", "rad_cps_mean"]]
 
 
 def main(argv=None) -> int:
@@ -79,10 +87,6 @@ def main(argv=None) -> int:
     cols = ["bin_m", "n"] + [c for c in prof.columns if c.endswith("_mean")]
     print(f"  {a.bin:.0f} m binned profile ({a.phase}):")
     print(prof[cols].round(2).to_string(index=False))
-    rad = radiation_profile(d, a.bin)
-    if len(rad):
-        print("  radiation count rate vs altitude:")
-        print(rad.round(3).to_string(index=False))
     if a.dh:
         dh = gnss_baro_dh(d)["dh_m"].to_numpy(float)
         dh = dh[np.isfinite(dh)]

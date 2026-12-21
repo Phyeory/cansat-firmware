@@ -1,10 +1,10 @@
-"""Offline Kalman filtering for CanSat logs — DATA-PIPELINE.md §6, now in Python.
+"""Optional model-based state estimates for configured CanSat sensor logs.
 
-The three filters designed in `docs/KALMAN-NOISE.md` (datasheet Q/R/P₀), all
-offline on the 10 Hz SD log:
+The filters use model-based process and measurement assumptions, applied
+offline to a saved sensor log:
 
-  ★ altitude   linear KF   x = [h, v, b]        baro h + accel-z, + RTS smoother
-  ☆ attitude   MEKF        x = [δθ, δ_bg]       gyro + accel + mag (quaternions)
+    ★ altitude   linear KF   x = [h, v, b]        pressure altitude + accel-z + RTS
+    ☆ attitude   MEKF        x = [δθ, δ_bg]       gyro + accel (yaw unreferenced)
   ☆ trajectory EKF + RTS   x = [p, v, δθ, δ_ba] GNSS + baro + accel in NED
 
 Terms: KF = Kalman filter (optimal recursive estimator); RTS = Rauch–Tung–Striebel
@@ -19,7 +19,6 @@ numpy/pandas only, no scipy.  Importable functions AND one CLI:
     python3 kalman.py altitude   SD_LOG.csv --csv out/
     python3 kalman.py attitude   SD_LOG.csv --csv out/
     python3 kalman.py trajectory SD_LOG.csv --csv out/
-    python3 kalman.py events     SD_LOG.csv
 """
 from __future__ import annotations
 
@@ -31,7 +30,7 @@ import pandas as pd
 
 from cansat_data import CanSatData
 
-G0 = 9.80665                    # m/s², standard gravity (sim world.c constant)
+G0 = 9.80665                    # m/s², standard gravity
 D2R = np.pi / 180.0             # °/s → rad/s
 R2D = 180.0 / np.pi
 
@@ -112,14 +111,17 @@ def quat_from_rpy(roll: float, pitch: float, yaw: float) -> np.ndarray:
                      cr*sp*cy + sr*cp*sy, cr*cp*sy - sr*sp*cy])
 
 
-def align_quat(f_body: np.ndarray, m_body: np.ndarray) -> np.ndarray:
-    """Initial attitude from one averaged accel + mag sample (pad, stationary).
+def align_quat(f_body: np.ndarray) -> np.ndarray:
+    """Initial tilt from averaged acceleration; heading is arbitrary.
 
-    f_body: mean specific force (points UP in body coords at rest, |f| ≈ g);
-    m_body: mean magnetic field µT (dips DOWN).  Builds the NED basis in body
-    coordinates: up = f̂, magnetic north = horizontal part of m̂, east = D×N."""
+    f_body: mean specific force (points UP in body coords at rest, |f| ≈ g).
+    Body X defines arbitrary north; gravity does not observe absolute yaw."""
     up = f_body / np.linalg.norm(f_body)              # body-frame up
-    n = m_body - np.dot(m_body, up) * up              # horizontal (north) part
+    reference = np.array([1.0, 0.0, 0.0])
+    n = reference - np.dot(reference, up) * up       # horizontal north reference
+    if np.linalg.norm(n) < 1e-8:
+        reference = np.array([0.0, 1.0, 0.0])
+        n = reference - np.dot(reference, up) * up
     n = n / np.linalg.norm(n)
     east = np.cross(-up, n)                           # D×N = E (NED right-handed)
     R = np.stack([n, east, -up])                      # rows = N, E, D in body coords
@@ -231,6 +233,12 @@ def altitude_filter(d: CanSatData, *, att: pd.DataFrame | None = None,
 
     Returns: t, h_baro (pad-zeroed raw), acc_z, h_kf, v_kf, b_kf (forward),
     h_smooth, v_smooth, b_smooth (RTS), sigma_h, sigma_v."""
+    required = ("alt_m", "acc_z")
+    missing = [c for c in required if c not in d.df]
+    if missing:
+        raise ValueError("altitude filter requires: " + ", ".join(missing))
+    if d.altitude_source != "pressure":
+        raise ValueError("altitude filter requires pressure-derived altitude")
     t = d.t
     z = d.df["alt_m"].to_numpy(float) - pad_zero(d.df["alt_m"].to_numpy(float), t, pad_s)
     f = _ffill(d.df["acc_z"].to_numpy(float))
@@ -288,13 +296,8 @@ ATT_DEFAULTS = dict(
     sigma_bg=8.7e-5,         # (rad/s)/√s 🔧                  (§2)
     sigma_a_static=0.0044,   # m/s², 90 µg/√Hz bench floor    (§0)
     sigma_a_flight=0.05,     # m/s², buffeting 🔧             (§2)
-    sigma_mag=3.0,           # µT/axis, MLX90395 RES-16       (§0)
     g=G0,
-    mag_ned=(17.6, 0.0, 45.7),   # µT, UK WMM: |B| 49 µT, dip 69°, decl 0 (§2)
     gate_ms2=0.5,            # accel update gate, |‖f‖−g| (§2)
-    mag_tilt_deg=5.0,        # use mag only when σ_tilt < 5°  (§2)
-    mag_omega_dps=20.0,      # … and ‖ω‖ < 20 °/s             (§2)
-    mag_norm_gate=10.0,      # µT, skip mag when |‖m‖−|B‖| past this (uncalibrated iron)
     pad_s=5.0,
 )
 
@@ -302,16 +305,19 @@ ATT_DEFAULTS = dict(
 def attitude_filter(d: CanSatData, **cfg) -> pd.DataFrame:
     """☆ MEKF  error state x = [δθ(3), δ_bg(3)]  (KALMAN-NOISE §2).
 
-    Gyro propagates the quaternion (body→NED); accel gives the gravity
-    direction (gated when |‖f‖−g| > 0.5 m/s² — pendulum swings, deployment
-    jolts); mag gives the full 3-axis field direction with R = σ_B²I₃ (the §2
-    "full 3-axis vector update" option — needs the site field `mag_ned` and
-    hard/soft-iron calibrated data).  Forward MEKF injects the error each step;
+    gyro propagates the quaternion (body→NED); accel gives the gravity
+    direction (gated when |‖f‖−g| > 0.5 m/s² — dynamic acceleration makes the
+    gravity assumption invalid). Without a magnetometer, yaw has no absolute
+    reference and drifts with gyro bias. Forward MEKF injects the error each step;
     the RTS backward pass then smooths the whole flight via the stored
     covariance chain.  All rates in rad/s internally; the log's °/s converted.
 
     Returns: t, qw..qz, roll_deg, pitch_deg, yaw_deg (smoothed), bgx..bgz (°/s),
     sigma_tilt_deg, and the raw gyro columns for the oscillation FFT."""
+    required = ("gyr_x", "gyr_y", "gyr_z", "acc_x", "acc_y", "acc_z")
+    missing = [name for name in required if name not in d.df]
+    if missing:
+        raise ValueError("attitude estimate requires: " + ", ".join(missing))
     c = {**ATT_DEFAULTS, **cfg}
     t = d.t
     n = len(t)
@@ -319,18 +325,15 @@ def attitude_filter(d: CanSatData, **cfg) -> pd.DataFrame:
     gyr = d.df[["gyr_x", "gyr_y", "gyr_z"]].to_numpy(float) * D2R   # rad/s
     gyr = np.vstack([gyr[:1], gyr[:-1]])   # ZOH: interval [k−1,k] uses sample k−1
     acc = _ffill_cols(d.df[["acc_x", "acc_y", "acc_z"]].to_numpy(float))
-    mag = _ffill_cols(d.df[["mag_x", "mag_y", "mag_z"]].to_numpy(float))  # µT
-    B_ned = np.asarray(c["mag_ned"], float)
     I3 = np.eye(3)
     gN = np.array([0.0, 0.0, 1.0])                   # NED down unit vector
 
     # --- initial attitude + gyro bias from the stationary pad window ---
     n0 = max(3, min(int(np.searchsorted(t, c["pad_s"])), n // 10))
-    f0, m0, w0 = acc[:n0].mean(0), mag[:n0].mean(0), gyr[:n0].mean(0)
+    f0, w0 = acc[:n0].mean(0), gyr[:n0].mean(0)
     still = abs(np.linalg.norm(f0) - c["g"]) < c["gate_ms2"] \
         and np.linalg.norm(w0) < 5 * D2R
-    q = align_quat(f0 if still else np.array([0.0, 0.0, c["g"]]),
-                   m0 if still else np.r_[B_ned[:2], -B_ned[2]])
+    q = align_quat(f0 if still else np.array([0.0, 0.0, c["g"]]))
     bg = w0.copy() if still else np.zeros(3)         # pad gyro mean = bias
 
     P = np.diag(np.r_[np.full(3, (5 * D2R) ** 2),     # (5°)²
@@ -375,16 +378,6 @@ def attitude_filter(d: CanSatData, **cfg) -> pd.DataFrame:
             H = np.zeros((3, 6)); H[:, :3] = _skew(d_pred)
             q, bg, P = _mekf_update(q, bg, P, s_cap - d_pred, H, Rm)
 
-        # mag update — full 3-axis vector, only when tilt converged & quiet
-        sig_tilt = np.sqrt(max(np.trace(P[:3, :3]), 1e-12))
-        if sig_tilt < c["mag_tilt_deg"] * D2R \
-                and np.linalg.norm(w) < c["mag_omega_dps"] * D2R \
-                and abs(np.linalg.norm(mag[k]) - np.linalg.norm(B_ned)) < c["mag_norm_gate"]:
-            m_pred = quat_rot(quat_conj(q), B_ned)
-            H = np.zeros((3, 6)); H[:, :3] = _skew(m_pred)
-            q, bg, P = _mekf_update(q, bg, P, mag[k] - m_pred,
-                                    H, c["sigma_mag"] ** 2 * I3)
-
         ref[k] = np.r_[q, bg]
         P_f.append(P.copy())
 
@@ -399,7 +392,7 @@ def attitude_filter(d: CanSatData, **cfg) -> pd.DataFrame:
 
     rpy = np.array([rpy_from_quat(o[:4]) for o in out])
     sig = np.sqrt(np.clip(np.trace(P_s[:, :3, :3], axis1=1, axis2=2), 0, None))
-    return pd.DataFrame({
+    result = {
         "t": t, "qw": out[:, 0], "qx": out[:, 1], "qy": out[:, 2], "qz": out[:, 3],
         "roll_deg": rpy[:, 0] * R2D, "pitch_deg": rpy[:, 1] * R2D,
         "yaw_deg": rpy[:, 2] * R2D,
@@ -408,7 +401,8 @@ def attitude_filter(d: CanSatData, **cfg) -> pd.DataFrame:
         "sigma_tilt_deg": sig * R2D,
         "gyr_x_dps": d.df["gyr_x"].to_numpy(float), "gyr_y_dps": d.df["gyr_y"].to_numpy(float),
         "gyr_z_dps": d.df["gyr_z"].to_numpy(float),
-    })
+    }
+    return pd.DataFrame(result)
 
 
 def _skew(v: np.ndarray) -> np.ndarray:
@@ -466,6 +460,13 @@ def trajectory_filter(d: CanSatData, att: pd.DataFrame | None = None,
 
     Returns: t, p_N/p_E/p_D, v_N/v_E/v_D (all smoothed), h_smooth = −p_D,
     roll/pitch/yaw of the smoothed attitude, sigma_p, sigma_v, sigma_aeff."""
+    required = ("alt_m", "acc_x", "acc_y", "acc_z",
+                "gyr_x", "gyr_y", "gyr_z", "lat", "lon", "gps_alt_m")
+    missing = [name for name in required if name not in d.df]
+    if missing:
+        raise ValueError("trajectory estimate requires: " + ", ".join(missing))
+    if d.altitude_source != "pressure":
+        raise ValueError("trajectory estimate requires pressure-derived altitude")
     c = {**TRAJ_DEFAULTS, **cfg}
     t = d.t
     n = len(t)
@@ -484,19 +485,18 @@ def trajectory_filter(d: CanSatData, att: pd.DataFrame | None = None,
     h_baro = h_baro - z0
 
     fix = ((d.df["sats"].fillna(0) > c["gps_gate_sats"])
-           & d.df["lat"].notna()).to_numpy()
+           & d.df["lat"].notna()).to_numpy() if "sats" in d.df else \
+        d.df["lat"].notna().to_numpy()
     lat = d.df["lat"].to_numpy(float); lon = d.df["lon"].to_numpy(float)
     galt = d.df["gps_alt_m"].to_numpy(float)
-    has_gps = bool(fix.any())
-    if has_gps:
-        i0 = int(np.argmax(fix))
-        lat0, lon0 = lat[i0], lon[i0]
-        galt = galt - np.nanmedian(galt[fix] - h_baro[fix])  # align GNSS→baro frame
-        alt0 = galt[i0]
-        p = np.array([0.0, 0.0, -(galt[i0] - z0)])
-    else:
-        lat0 = lon0 = alt0 = 0.0
-        p = np.array([0.0, 0.0, -h_baro[0]])
+    fix &= np.isfinite(lon) & np.isfinite(galt)
+    if not fix.any():
+        raise ValueError("trajectory estimate requires at least one valid GNSS fix")
+    i0 = int(np.argmax(fix))
+    lat0, lon0 = lat[i0], lon[i0]
+    galt = galt - np.nanmedian(galt[fix] - h_baro[fix])  # align GNSS→pressure frame
+    alt0 = galt[i0]
+    p = np.array([0.0, 0.0, -(galt[i0] - z0)])
 
     v = np.zeros(3)
     ba = np.zeros(3)
@@ -559,7 +559,7 @@ def trajectory_filter(d: CanSatData, att: pd.DataFrame | None = None,
             P = Pn
 
         # GNSS update @ 1 Hz — R_gps(DOP) = diag((2.5·HDOP)², (2.5·HDOP)², (5·VDOP)²)
-        if has_gps and fix[k]:
+        if fix[k]:
             z = _geo_ned(lat[k], lon[k], galt[k], lat0, lon0, alt0)
             H = np.zeros((3, 12)); H[0:3, 0:3] = I3
             Rg = np.diag([(2.5 * c["hdop"]) ** 2, (2.5 * c["hdop"]) ** 2,
@@ -607,49 +607,6 @@ def _traj_inject(p, v, q, ba, dx):
     return p, v, q, ba + dx[9:12]
 
 
-# =========================================================== flight events ==========
-
-def flight_events(d: CanSatData, alt: pd.DataFrame) -> pd.DataFrame:
-    """Phase timeline from the *smoothed* KF output — the §6.2 consumer of h/v
-    (apogee/landing detection, and chute deployment as the peak deceleration
-    jerk after apogee).
-
-    launch: v first exceeds +2 m/s; apogee: max h_smooth; deploy: largest
-    positive dv/dt (fall slowing) within 10 s of apogee; landing: first t after
-    apogee where |v| < 0.5 m/s and h < 5 m AGL for ≥ 1 s."""
-    t = alt["t"].to_numpy(float)
-    h = alt["h_smooth"].to_numpy(float)
-    v = alt["v_smooth"].to_numpy(float)
-
-    i_launch = int(np.argmax(v > 2.0)) if (v > 2.0).any() else -1
-    if i_launch < 0:
-        return pd.DataFrame(columns=["event", "t_s", "detail"])
-    i_ap = i_launch + int(np.argmax(h[i_launch:]))
-
-    dvdt = np.gradient(v, t)
-    win = (t >= t[i_ap]) & (t <= t[i_ap] + 10.0)
-    # |dv/dt| peak catches both snatch styles: sim deploys AT apogee (fall
-    # starts, dv/dt < 0); real freefall deploy decelerates the fall (dv/dt > 0)
-    i_dep = int(np.argmax(np.where(win, np.abs(dvdt), -np.inf)))
-
-    landed = (np.abs(v) < 0.5) & (h < 5.0)
-    need = max(3, int(round(1.0 / max(np.median(np.diff(t)), 1e-3))))
-    i_land = -1
-    run = 0
-    for k in range(i_ap, len(t)):
-        run = run + 1 if landed[k] else 0
-        if run >= need:
-            i_land = k - run + 1
-            break
-
-    rows = [("launch", t[i_launch], f"v ≥ 2 m/s, h = {h[i_launch]:.1f} m"),
-            ("apogee", t[i_ap], f"h = {h[i_ap]:.1f} m"),
-            ("chute_deploy", t[i_dep], f"jerk peak dv/dt = {dvdt[i_dep]:+.1f} m/s²"),
-            ("landing", t[i_land] if i_land >= 0 else np.nan,
-             f"h = {h[i_land]:.1f} m" if i_land >= 0 else "not detected")]
-    return pd.DataFrame(rows, columns=["event", "t_s", "detail"])
-
-
 # ------------------------------------------------------------------------- CLI -------
 
 def _write(df: pd.DataFrame, path: Path, tag: str, stem: str) -> None:
@@ -661,7 +618,7 @@ def _write(df: pd.DataFrame, path: Path, tag: str, stem: str) -> None:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("cmd", choices=("altitude", "attitude", "trajectory", "events"))
+    ap.add_argument("cmd", choices=("altitude", "attitude", "trajectory"))
     ap.add_argument("log")
     ap.add_argument("--csv", metavar="DIR")
     ap.add_argument("--pad-s", type=float, default=5.0, help="pre-launch pad window, s")
@@ -687,11 +644,6 @@ def main(argv=None) -> int:
         show(df, ["t", "p_N", "p_E", "h_smooth", "v_D"])
         if a.csv:
             _write(df, Path(a.csv), "traj", stem)
-    else:
-        ev = flight_events(d, altitude_filter(d, pad_s=a.pad_s))
-        print(ev.to_string(index=False))
-        if a.csv:
-            _write(ev, Path(a.csv), "events", stem)
     return 0
 
 

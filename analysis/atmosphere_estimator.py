@@ -10,6 +10,8 @@ import pandas as pd
 from cansat_data import CanSatData
 
 R_D = 287.05
+R_V = 461.495
+EPSILON = 0.622
 _MAG_A, _MAG_B = 17.62, 243.12
 
 
@@ -36,6 +38,24 @@ def abs_humidity(t_c, rh_pct):
     return 216.7 * vapour_pressure(t_c, rh_pct) / (np.asarray(t_c, float) + 273.15)
 
 
+def moist_air_properties(p_hpa, t_c, rh_pct) -> dict[str, np.ndarray]:
+    """Calculate water-vapor pressure, humidity ratios, and moist-air density."""
+    p = np.asarray(p_hpa, dtype=float)
+    t_k = np.asarray(t_c, dtype=float) + 273.15
+    e = np.minimum(vapour_pressure(t_c, rh_pct), p)
+    dry_pressure = np.maximum(p - e, 0.0)
+    mixing_ratio = EPSILON * e / np.maximum(p - e, 1e-12)
+    specific_humidity = mixing_ratio / (1.0 + mixing_ratio)
+    rho = (dry_pressure * 100.0 / (R_D * t_k)
+           + e * 100.0 / (R_V * t_k))
+    return {
+        "water_vapor_pressure_hpa": e,
+        "mixing_ratio_g_per_kg": mixing_ratio * 1000.0,
+        "specific_humidity_g_per_kg": specific_humidity * 1000.0,
+        "rho_moist_kgm3": rho,
+    }
+
+
 def lapse_rate(d: CanSatData, bin_m: float = 50.0, min_n: int = 3):
     """Γ = −ΔT/Δz between consecutive 50 m-bin mean temperatures (°C/km).
 
@@ -43,10 +63,16 @@ def lapse_rate(d: CanSatData, bin_m: float = 50.0, min_n: int = 3):
     and the raw minimum.  The pad and ground-rest clusters pile hundreds
     of samples into the lowest bins and would bias their means.
     Returns (per-bin DataFrame, Γ from the first to the last bin)."""
+    temp_col = next((name for name in ("temp_c", "bme_temp_c", "sht_temp_c")
+                     if name in d.df and d.df[name].notna().any()), None)
+    if "alt_m" not in d.df or temp_col is None:
+        raise ValueError("lapse rate requires altitude and measured temperature")
     alt = d.df["alt_m"].to_numpy(float)
-    t = d.df["temp_c"].to_numpy(float)
+    t = d.df[temp_col].to_numpy(float)
     ok = np.isfinite(alt) & np.isfinite(t)
     alt, t = alt[ok], t[ok]
+    if not len(alt):
+        return pd.DataFrame(columns=["bin_m", "n", "temp_mean_c"]), float("nan")
     i_ap = int(np.argmax(alt))
     i_min = i_ap + int(np.argmin(alt[i_ap:]))
     alt, t = alt[i_ap:i_min], t[i_ap:i_min]
@@ -73,28 +99,47 @@ def lapse_rate(d: CanSatData, bin_m: float = 50.0, min_n: int = 3):
 
 
 def estimate(d: CanSatData) -> pd.DataFrame:
-    """Per-sample derived columns: rho_kgm3, and (if RH is logged)
-    t_dew_c + abs_hum_gm3 on the SHT45 pair (BMP581 T as fallback)."""
-    use_sht = ("sht_temp_c" in d.df.columns
-               and d.df["sht_temp_c"].notna().mean() > 0.5)
-    t_hum = d.df["sht_temp_c" if use_sht else "temp_c"].to_numpy(float)
+    """Calculate only quantities whose required measured inputs are present."""
     out = pd.DataFrame({"t": d.t})
-    out["rho_kgm3"] = air_density(d.df["pressure_hpa"].to_numpy(float),
-                                  d.df["temp_c"].to_numpy(float))
-    if "rh_pct" in d.df.columns:
-        rh = d.df["rh_pct"].to_numpy(float)
+    temp_col = next((name for name in ("temp_c", "bme_temp_c")
+                     if name in d.df and d.df[name].notna().any()), None)
+    pressure_col = next((name for name in ("pressure_hpa", "bme_pressure_hpa")
+                         if name in d.df and d.df[name].notna().any()), None)
+    if temp_col and pressure_col:
+        out["rho_kgm3"] = air_density(d.df[pressure_col].to_numpy(float),
+                                      d.df[temp_col].to_numpy(float))
+    humidity_temp_col = next((name for name in
+                              ("sht_temp_c", "bme_temp_c", "temp_c")
+                              if name in d.df.columns and d.df[name].notna().any()), None)
+    humidity_col = next((name for name in ("sht_rh_pct", "rh_pct")
+                         if name in d.df.columns and d.df[name].notna().any()), None)
+    if humidity_temp_col and humidity_col:
+        t_hum = d.df[humidity_temp_col].to_numpy(float)
+        rh = d.df[humidity_col].to_numpy(float)
         out["t_dew_c"] = dew_point(t_hum, rh)
         out["abs_hum_gm3"] = abs_humidity(t_hum, rh)
+        if pressure_col:
+            props = moist_air_properties(
+                d.df[pressure_col].to_numpy(float), t_hum, rh)
+            for name, values in props.items():
+                out[name] = values
     return out
 
 
 def _line(d: CanSatData, est: pd.DataFrame, label: str, i: int) -> str:
     """One summary line at sample index i (5-sample mean around it)."""
     sl = slice(max(0, i - 2), i + 3)
-    line = (f"  {label:<8} t={d.t[i]:6.1f} s"
-            f"  T={d.df['temp_c'].to_numpy(float)[sl].mean():6.1f} °C"
-            f"  P={d.df['pressure_hpa'].to_numpy(float)[sl].mean():7.1f} hPa"
-            f"  rho={est['rho_kgm3'].iloc[sl].mean():6.3f} kg/m³")
+    line = f"  {label:<8} t={d.t[i]:6.1f} s"
+    temp_col = next((name for name in ("temp_c", "bme_temp_c")
+                     if name in d.df and d.df[name].notna().any()), None)
+    pressure_col = next((name for name in ("pressure_hpa", "bme_pressure_hpa")
+                         if name in d.df and d.df[name].notna().any()), None)
+    if temp_col:
+        line += f"  T={d.df[temp_col].to_numpy(float)[sl].mean():6.1f} °C"
+    if pressure_col:
+        line += f"  P={d.df[pressure_col].to_numpy(float)[sl].mean():7.1f} hPa"
+    if "rho_kgm3" in est:
+        line += f"  rho={est['rho_kgm3'].iloc[sl].mean():6.3f} kg/m³"
     if "t_dew_c" in est:
         line += (f"  Td={est['t_dew_c'].iloc[sl].mean():5.1f} °C"
                  f"  AH={est['abs_hum_gm3'].iloc[sl].mean():5.2f} g/m³")
@@ -110,13 +155,13 @@ def main(argv=None) -> int:
 
     d = CanSatData(a.log)
     est = estimate(d)
-    i_ap = int(np.nanargmax(d.df["alt_m"].to_numpy(float)))
-    print(_line(d, est, "surface", 0))
-    print(_line(d, est, "apogee", i_ap))
-    print(_line(d, est, "landing", len(d.t) - 1))
-    table, gamma = lapse_rate(d, a.bin)
-    print(f"  lapse rate (first→last bin): {gamma:.1f} °C/km")
-    print(table.round(1).to_string(index=False))
+    for label, i in (("first", 0), ("last", len(d.t) - 1)):
+        print(_line(d, est, label, i))
+    if "alt_m" in d.df and any(name in d.df and d.df[name].notna().any()
+                               for name in ("temp_c", "bme_temp_c", "sht_temp_c")):
+        table, gamma = lapse_rate(d, a.bin)
+        print(f"  lapse rate (first→last bin): {gamma:.1f} °C/km")
+        print(table.round(1).to_string(index=False))
     if a.csv:
         out = Path(a.csv)
         out.mkdir(parents=True, exist_ok=True)

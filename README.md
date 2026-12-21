@@ -1,9 +1,9 @@
 # Celestium CanSat — offline data processing
 
 Post-flight (offline) processing for the Brighton College **Celestium**
-CanSat (UK CanSat 2026-27): load a recovered flight log, run the offline
-Kalman/RTS filter stack, derive the science products, plot them, and build
-the neural-network training set.
+CanSat (UK CanSat 2026-27): load a recorded sensor log, calculate altitude
+and environmental quantities from available measurements, optionally run
+sensor-backed state estimates, and plot only available data.
 
 **Firmware status:** the old STM32G474 flight code was deleted (see
 below), but a fresh **STM32CubeMX-generated template for the
@@ -30,8 +30,8 @@ Deleted from this repository (recoverable from git history):
   init (`board.c`), pin map (`config.h`), interrupt handlers, and every
   sensor/actuator driver: BMP581 barometer, LSM6DSV IMU, MLX90395
   magnetometer, LTR390 UV, TSL2591 light, SCD30 CO₂, SHT45 humidity,
-  SAM-M8Q GPS (incl. its UART ISR), BPW34 radiation counter, ADC reads
-  (O₃ cell, battery), I²C/SPI bus helpers, spoiler **servos**, E22 radio,
+  SAM-M8Q GPS (incl. its UART ISR), ADC reads
+  (battery), I²C/SPI bus helpers, spoiler **servos**, E22 radio,
   onboard SD logging and onboard telemetry formatting.
 - `inc/stm32g4xx_hal_conf.h`, `stm32g474.ioc` (CubeMX board config) and
   `platformio.ini` (firmware + host-test builds).
@@ -45,11 +45,11 @@ Deleted from this repository (recoverable from git history):
 
 The deleted G474 firmware cannot initialise, sample, actuate, log from,
 or transmit from the CanSat. The CubeMX G491 template above initialises
-peripherals only. The historical log formats are kept as *data schemas*
-in `analysis/cansat_data.py` (`PACKET_MAP` / `SD_MAP`), so previously
-recorded SD CSVs, ground-station CSVs and JSONL telemetry still parse —
-new firmware CSV/JSON output must match those schemas (or update them
-in the same commit).
+peripherals only. The analysis schema follows configured hardware only:
+BMP581/BME688, LSM6DSV and GNSS inputs. No log format is implemented yet;
+the loader accepts canonical CSV columns or the documented compact JSON
+keys and ignores unknown columns. A log is not firmware-verified until a
+real logger/packet format is implemented and captured.
 
 ## Offline pipeline (`analysis/`)
 
@@ -60,15 +60,14 @@ numpy/pandas only, no scipy. System diagram and design decisions:
 
 | Script | What it computes |
 |---|---|
-| `cansat_data.py` | loader: SD CSV / ground CSV / JSONL → canonical columns; `get_vel` = Δh/Δt central difference + median filter |
-| `kalman.py` | offline KF stack: linear KF `[h,v,b]` + RTS smoother (altitude/velocity), MEKF (attitude), error-state EKF + RTS (trajectory), flight events — each importable *and* a CLI subcommand |
-| `atmosphere_estimator.py` | air density; lapse rate; dew point; absolute humidity |
-| `profile_estimator.py` | 50 m-binned science-channel means; radiation count rate; GNSS−baro Δh |
-| `ozone_estimator.py` | O3-B4 electrode mV → ppb (needs the bench cal JSON) |
-| `derived_estimator.py` | oscillation FFT (dominant freq + amplitude) and horizontal drift per 50 m bin |
-| `plot_flight.py` | every channel vs the KF-smoothed altitude (ascent solid / descent dashed) + the two compulsory plots + overview sheet |
-| `nn_dataset.py` | uniform 10 Hz grid, z-score, sliding windows, chronological split; hypothesis inputs (altitude, temperature, pressure, humidity, solar radiation) → ozone label → `.npz` + flat CSV + metadata JSON |
-| `test_kalman.py` | pytest suite: filter accuracy vs a synthetic noisy flight with known truth |
+| `cansat_data.py` | configured-channel CSV/JSON loader; pressure/GNSS-relative altitude and smoothed finite-difference velocity |
+| `kalman.py` | optional sensor-backed altitude, tilt/relative-attitude and trajectory estimates (no event or deployment classifier) |
+| `atmosphere_estimator.py` | calculate air density, lapse rate, dew point and absolute humidity when inputs exist |
+| `chemical_estimator.py` | BME688 resistance-response features and moist-air properties; optional measured CO₂/VOC and BSEC estimates |
+| `profile_estimator.py` | altitude-binned configured sensor measurements; GNSS minus pressure-derived altitude |
+| `derived_estimator.py` | gyro-spectrum peak from measured LSM6DSV angular rates |
+| `plot_flight.py` | plots only available measured channels and calculations with complete inputs |
+| `test_kalman.py` | algorithm tests against synthetic data; not firmware integration validation |
 
 Typical use:
 
@@ -77,13 +76,11 @@ python3 -m pip install -r requirements.txt   # one-time
 python3 analysis/kalman.py altitude SD_LOG.csv --csv out/   # h, v (+ attitude first)
 python3 analysis/kalman.py attitude SD_LOG.csv --csv out/
 python3 analysis/kalman.py trajectory SD_LOG.csv --csv out/
-python3 analysis/kalman.py events SD_LOG.csv
 python3 analysis/plot_flight.py SD_LOG.csv --out plots/
-python3 analysis/nn_dataset.py SD_LOG.csv --out nn/
 python3 analysis/atmosphere_estimator.py SD_LOG.csv --csv out/
+python3 analysis/chemical_estimator.py SD_LOG.csv --csv out/
 python3 analysis/profile_estimator.py SD_LOG.csv --phase descent --dh
-python3 analysis/ozone_estimator.py SD_LOG.csv --sens 0.85 --zero 2.0 --save-cal o3cal.json
-
+python3 analysis/derived_estimator.py SD_LOG.csv --csv out/
 python3 -m pytest analysis/test_kalman.py -q   # offline accuracy suite
 ```
 
@@ -95,7 +92,7 @@ firmware/            STM32G491 firmware (CubeMX project — see firmware/CansatM
   Core/              CubeMX-generated template (no drivers yet)
   Drivers/           HAL + CMSIS, pruned to enabled modules/G491 (regenerate for full packs)
   EWARM/             IAR EWARM project files generated by CubeMX
-analysis/            offline post-flight pipeline (loader, Kalman/RTS, NN dataset)
+analysis/            offline post-flight pipeline (loader, calculations, optional estimates)
 docs/                data-pipeline and Kalman-noise design documents
 docs/reports/        PDR publication and budget (LaTeX sources + PDFs)
 ```

@@ -6,29 +6,29 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-PACKET_MAP = {
-    "n": "seq", "t": "t_ms", "T": "temp_c", "P": "pressure_hpa", "A": "alt_m",
-    "uv": "uv_raw", "uvi": "uv_index", "ir": "ir_counts", "lux": "lux",
-    "co2": "co2_ppm", "o3": "o3", "la": "lat", "lo": "lon", "ga": "gps_alt_m",
-    "s": "sats", "v": "vbat_v", "h": "health",
-    "ax": "acc_x", "ay": "acc_y", "az": "acc_z",
-    "gx": "gyr_x", "gy": "gyr_y", "gz": "gyr_z",
-    "rh": "rh_pct", "rad": "rad_cps",
-}
-SD_MAP = {
-    "t_ms": "t_ms", "temp_c": "temp_c", "pressure_hpa": "pressure_hpa",
-    "alt_m": "alt_m", "uv_raw": "uv_raw", "uv_index": "uv_index",
-    "ir_counts": "ir_counts", "full_counts": "full_counts", "lux": "lux",
-    "co2_ppm": "co2_ppm", "o3_ppb": "o3", "lat": "lat", "lon": "lon",
-    "gps_alt_m": "gps_alt_m", "sats": "sats", "vbat_v": "vbat_v",
-    "health": "health",
-    "acc_x": "acc_x", "acc_y": "acc_y", "acc_z": "acc_z",
-    "gyr_x": "gyr_x", "gyr_y": "gyr_y", "gyr_z": "gyr_z",
-    "mag_x": "mag_x", "mag_y": "mag_y", "mag_z": "mag_z",
-    "rh_pct": "rh_pct", "sht_temp_c": "sht_temp_c", "rad_cps": "rad_cps",
-}
-HEALTH_BITS = ("BARO", "LTR", "TSL", "SCD", "GPSdata", "GPSfix", "SD",
-               "LSM6DSV", "MLX90395", "SHT45", "RAD")
+MEASURED_COLUMNS = (
+    "temp_c", "pressure_hpa", "bme_temp_c", "bme_pressure_hpa",
+    "rh_pct", "sht_temp_c", "sht_rh_pct", "gas_resistance_ohm",
+    "acc_x", "acc_y", "acc_z",
+    "gyr_x", "gyr_y", "gyr_z", "lat", "lon", "gps_alt_m",
+)
+OPTIONAL_CHEMICAL_MEASUREMENTS = ("co2_ppm", "voc_ppb")
+ALGORITHM_COLUMNS = (
+    "bsec_iaq", "bsec_static_iaq", "bsec_bvoc_equivalent_ppm",
+    "bsec_co2_equivalent_ppm",
+)
+METADATA_COLUMNS = ("seq", "sats")
+SUPPORTED_COLUMNS = ("t_ms", *METADATA_COLUMNS, *MEASURED_COLUMNS,
+                     *OPTIONAL_CHEMICAL_MEASUREMENTS, *ALGORITHM_COLUMNS)
+
+
+def pressure_altitude(pressure_hpa, reference_hpa: float):
+    """Approximate ISA altitude relative to a measured pad-pressure reference."""
+    if not np.isfinite(reference_hpa) or reference_hpa <= 0:
+        raise ValueError("reference pressure must be a positive finite value")
+    pressure = np.asarray(pressure_hpa, dtype=float)
+    ratio = np.clip(pressure / reference_hpa, 1e-6, None)
+    return 44330.77 * (1.0 - ratio ** 0.190263)
 
 
 class CanSatData:
@@ -41,6 +41,7 @@ class CanSatData:
 
     def __init__(self, path):
         self.df = self._load(Path(path))
+        self.altitude_source = self.df.attrs.get("altitude_source")
         self.t = (self.df["t_ms"] - self.df["t_ms"].iloc[0]).to_numpy() / 1000.0
 
     def __len__(self):
@@ -51,7 +52,7 @@ class CanSatData:
 
     @staticmethod
     def _load(path: Path) -> pd.DataFrame:
-        """Read SD CSV / ground CSV / JSON lines into one canonical table."""
+        """Read canonical CSV or JSON-lines records into a measured-channel table."""
         with path.open("r", errors="replace") as fh:
             head = next((ln.strip() for ln in fh
                          if ln.strip() and not ln.strip().startswith("#")), "")
@@ -63,28 +64,40 @@ class CanSatData:
                     pkt = json.loads(ln)
                 except ValueError:
                     continue
-                if isinstance(pkt, dict) and "t" in pkt:
+                if isinstance(pkt, dict) and "t_ms" in pkt:
                     rows.append(pkt)
-            df = pd.DataFrame(rows).rename(columns=PACKET_MAP)
-        elif "t_ms" in head or "rx_time" in head:
+            df = pd.DataFrame(rows)
+        elif "t_ms" in head:
             raw = pd.read_csv(path, dtype=str, comment="#", skip_blank_lines=True)
             raw.columns = [c.strip() for c in raw.columns]
-            m = SD_MAP if "t_ms" in head else PACKET_MAP
-            df = pd.DataFrame({canon: pd.to_numeric(raw[src], errors="coerce")
-                               for src, canon in m.items() if src in raw.columns})
-            for meta in ("rx_time", "rssi", "snr"):
-                if meta in raw.columns:
-                    df[meta] = (pd.to_datetime(raw[meta], errors="coerce")
-                                if meta == "rx_time"
-                                else pd.to_numeric(raw[meta], errors="coerce"))
+            df = pd.DataFrame({name: pd.to_numeric(raw[name], errors="coerce")
+                               for name in SUPPORTED_COLUMNS if name in raw.columns})
         else:
             raise ValueError(f"{path.name}: not a CanSat log (header: {head[:60]!r})")
+        allowed = set(SUPPORTED_COLUMNS)
+        df = df[[name for name in df.columns if name in allowed]]
+        if "t_ms" not in df:
+            raise ValueError(f"{path.name}: log has no supported timestamp field")
         for c in df.columns:
-            if c != "rx_time":
-                df[c] = pd.to_numeric(df[c], errors="coerce")
+            df[c] = pd.to_numeric(df[c], errors="coerce")
         df = df.dropna(subset=["t_ms"]).sort_values("t_ms").reset_index(drop=True)
+        df = df.drop_duplicates("t_ms", keep="last").reset_index(drop=True)
         if df.empty:
             raise ValueError(f"{path.name}: no telemetry rows found")
+        pressure = next((name for name in ("pressure_hpa", "bme_pressure_hpa")
+                         if name in df and df[name].notna().any()), None)
+        if pressure:
+            t_s = (df["t_ms"] - df["t_ms"].iloc[0]) / 1000.0
+            pad = df.loc[t_s <= min(5.0, float(t_s.iloc[-1])), pressure].dropna()
+            p0 = float(pad.median() if not pad.empty else df[pressure].dropna().iloc[0])
+            df["alt_m"] = pressure_altitude(df[pressure], p0)
+            df.attrs["altitude_source"] = "pressure"
+        elif "gps_alt_m" in df and df["gps_alt_m"].notna().any():
+            valid = df["gps_alt_m"].dropna()
+            df["alt_m"] = df["gps_alt_m"] - float(valid.iloc[0])
+            df.attrs["altitude_source"] = "gnss"
+        else:
+            df.attrs["altitude_source"] = None
         return df
 
     def get(self, channel: str, t=None):
@@ -95,10 +108,14 @@ class CanSatData:
         return float(np.interp(t, self.t, y, left=np.nan, right=np.nan))
 
     def get_temp(self, t=None):
-        return self.get("temp_c", t)
+        channel = "temp_c" if "temp_c" in self.df and \
+            self.df["temp_c"].notna().any() else "bme_temp_c"
+        return self.get(channel, t)
 
     def get_pressure(self, t=None):
-        return self.get("pressure_hpa", t)
+        channel = "pressure_hpa" if "pressure_hpa" in self.df and \
+            self.df["pressure_hpa"].notna().any() else "bme_pressure_hpa"
+        return self.get(channel, t)
 
     def get_alt(self, t=None):
         return self.get("alt_m", t)
@@ -106,6 +123,8 @@ class CanSatData:
     def get_vel(self, t=None):
         """d(alt)/dt, smoothed over ~1 s — raw single-step gradients of a
         10 Hz barometric series are pure noise."""
+        if "alt_m" not in self.df:
+            raise ValueError("velocity requires pressure- or GNSS-derived altitude")
         alt = self.df["alt_m"].to_numpy(dtype=float)
         dt = float(np.median(np.diff(self.t))) if len(self.t) > 1 else 0.1
         w = max(5, int(round(1.0 / max(dt, 1e-3))))
@@ -117,44 +136,26 @@ class CanSatData:
             return self.t, v
         return float(np.interp(t, self.t, v, left=np.nan, right=np.nan))
 
-    def get_uv(self, t=None):
-        return self.get("uv_index", t)
-
-    def get_ir(self, t=None):
-        return self.get("ir_counts", t)
-
-    def get_lux(self, t=None):
-        return self.get("lux", t)
-
-    def get_co2(self, t=None):
-        return self.get("co2_ppm", t)
-
     def get_acc(self, axis="z", t=None):
         return self.get(f"acc_{axis}", t)
 
     def get_gyr(self, axis="z", t=None):
         return self.get(f"gyr_{axis}", t)
 
-    def get_mag(self, axis="z", t=None):
-        return self.get(f"mag_{axis}", t)
-
     def get_rh(self, t=None):
         return self.get("rh_pct", t)
-
-    def get_rad(self, t=None):
-        return self.get("rad_cps", t)
-
-    def get_o3(self, t=None):
-        return self.get("o3", t)
-
-    def get_vbat(self, t=None):
-        return self.get("vbat_v", t)
 
     def get_gps(self, t=None, max_age_s: float = 5.0):
         """(lat, lon, alt_m) from the nearest fix within max_age_s of the
         requested time; None before the first fix or if the fix is stale.
-        Historical logs report 0 satellites until there is a lock."""
-        ok = (self.df["sats"].fillna(0) > 0) & self.df["lat"].notna()
+        Satellite count, when present, gates the fix."""
+        required = {"lat", "lon", "gps_alt_m"}
+        if not required.issubset(self.df.columns):
+            return None
+        ok = self.df["lat"].notna() & self.df["lon"].notna() \
+            & self.df["gps_alt_m"].notna()
+        if "sats" in self.df:
+            ok &= self.df["sats"].fillna(0) > 0
         if not ok.any():
             return None
         idx = ok.to_numpy().nonzero()[0]
@@ -165,8 +166,3 @@ class CanSatData:
         return (float(self.df["lat"].iloc[i]), float(self.df["lon"].iloc[i]),
                 float(self.df["gps_alt_m"].iloc[i]))
 
-    def get_health(self, t=None) -> dict:
-        """Sensor flags from the 'h' bitmask at the nearest sample."""
-        i = int(np.argmin(np.abs(self.t - (self.t[-1] if t is None else t))))
-        h = int(self.df["health"].fillna(0).iloc[i])
-        return {b.lower(): bool(h & (1 << j)) for j, b in enumerate(HEALTH_BITS)}

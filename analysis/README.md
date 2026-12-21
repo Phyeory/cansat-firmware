@@ -1,41 +1,45 @@
-# analysis/ — post-flight data pipeline
+# Offline analysis
 
-The Python side of [`docs/DATA-PIPELINE.md`](../docs/DATA-PIPELINE.md): the
-purple ④ DERIVED box plus the §6 offline filter stack.  Every estimator takes
-a `CanSatData` (SD log, ground CSV or JSONL — see `cansat_data.py`) and
-returns a pandas DataFrame, and every one is also a CLI.  numpy/pandas only,
-no scipy.
+This folder reads saved sensor records. The current STM32 project is a
+CubeMX peripheral template and does **not** read sensors, log SD data, or
+transmit telemetry. The analysis schema follows configured hardware, not
+verified firmware output. See [the architecture](ARCHITECTURE.md) and [the
+pipeline contract](../docs/DATA-PIPELINE.md).
 
-**System architecture** (input → output diagram, data products, design
-decisions): [`ARCHITECTURE.md`](ARCHITECTURE.md).
+Only configured hardware fields are accepted: BMP581/BME688 environmental
+measurements, LSM6DSV accelerometer/gyroscope, and GNSS. The loader calculates
+relative altitude from measured pressure (or GNSS altitude when pressure is
+absent). Unknown columns are ignored. CSV and JSON-lines use the same
+canonical field names, including `t_ms`; there are no assumed packet aliases.
+Missing measurements omit dependent calculations; no values are synthesized
+for absent sensors. The BME688 gas element is treated as a resistance-response
+sensor, not a species-specific VOC detector. Optional `co2_ppm`/`voc_ppb`
+measurements are preserved only when a configured calibrated sensor provides
+them; optional `bsec_*` fields are clearly algorithm-derived equivalents.
 
-**Two layers:**
+| Module | Inputs → outputs |
+|---|---|
+| `cansat_data.py` | canonical CSV/JSON input → configured measured channels, relative altitude, velocity |
+| `atmosphere_estimator.py` | measured pressure/temperature/RH → density, lapse rate, dew point, absolute humidity |
+| `chemical_estimator.py` | BME688 gas resistance → conductance/log/relative-response features; pressure/temp/RH → moist-air properties; preserve optional measured CO₂/VOC or BSEC estimates |
+| `profile_estimator.py` | measured channels + calculated altitude → altitude-bin means and optional GNSS/baro difference |
+| `derived_estimator.py` | three measured gyro axes → spectral peak frequency/amplitude |
+| `kalman.py` | pressure altitude + IMU/GNSS inputs → explicitly model-based estimates; yaw is relative without a magnetometer |
+| `plot_flight.py` | available measured channels and calculations with inputs → PNG plots |
+| `test_kalman.py` | algorithm tests against synthetic data; not firmware integration validation |
 
-1. **Formula plug-ins** — means and differences straight from the §3 table.
-2. **Offline Kalman stack** (2026-11-22) — the §6.2 ☆ filters, validated
-   against a synthetic noisy flight in `test_kalman.py` (h RMSE 0.29 m,
-   v RMSE 0.08 m/s, tilt < 2°, bias recovered).
+Examples:
 
-| Script | Pipeline nodes | What it computes |
-|---|---|---|
-| `cansat_data.py` | — | loader: SD CSV / ground CSV / JSONL → canonical columns; `get_vel` = Δh/Δt central difference + median filter |
-| `kalman.py` | §6 ★/☆ | offline KF stack: linear KF `[h,v,b]` + RTS smoother (altitude/velocity), MEKF (attitude), error-state EKF + RTS (trajectory), flight events — each importable *and* a CLI subcommand |
-| `atmosphere_estimator.py` | DEN, LAP, HUM | air density; lapse rate = ΔT/Δz between 50 m-bin means (descent-only by default); dew point; absolute humidity |
-| `profile_estimator.py` | BIN, RADC, ERR | 50 m-binned science-channel means; radiation count rate; GNSS−baro Δh |
-| `ozone_estimator.py` | §3 ⚠ | O3-B4 electrode mV → ppb (needs the bench cal JSON) |
-| `derived_estimator.py` | §3 P6, WIND | oscillation FFT (dominant freq + amplitude) and horizontal drift per 50 m bin |
-| `plot_flight.py` | ⑤ PLOTS | every channel vs the KF-smoothed altitude (ascent solid / descent dashed) + the two compulsory plots + overview sheet |
-| `nn_dataset.py` | ④ → NN | uniform 10 Hz grid, z-score, sliding windows, chronological split; hypothesis inputs (altitude, temperature, pressure, humidity, solar radiation) → ozone label → `.npz` + flat CSV + metadata JSON |
-| `test_kalman.py` | — | pytest suite: filter accuracy vs a synthetic noisy flight with known truth |
+```bash
+python3 analysis/atmosphere_estimator.py SD_LOG.csv --csv out/
+python3 analysis/chemical_estimator.py SD_LOG.csv --csv out/
+python3 analysis/profile_estimator.py SD_LOG.csv --phase descent --dh
+python3 analysis/derived_estimator.py SD_LOG.csv --csv out/
+python3 analysis/kalman.py altitude SD_LOG.csv --csv out/
+python3 analysis/kalman.py attitude SD_LOG.csv --csv out/
+python3 analysis/kalman.py trajectory SD_LOG.csv --csv out/
+python3 analysis/plot_flight.py SD_LOG.csv --out plots/
+```
 
-Typical use:
-
-    python3 kalman.py altitude SD_LOG.csv --csv out/     # ★ h, v (+ attitude first)
-    python3 kalman.py attitude SD_LOG.csv --csv out/
-    python3 kalman.py trajectory SD_LOG.csv --csv out/
-    python3 kalman.py events SD_LOG.csv
-    python3 plot_flight.py SD_LOG.csv --out plots/
-    python3 nn_dataset.py SD_LOG.csv --out nn/
-    python3 atmosphere_estimator.py SD_LOG.csv --csv out/
-    python3 profile_estimator.py SD_LOG.csv --phase descent --dh
-    python3 ozone_estimator.py SD_LOG.csv --sens 0.85 --zero 2.0 --save-cal o3cal.json
+Install packages with `python3 -m pip install -r requirements.txt` and run the
+synthetic algorithm tests with `python3 -m pytest analysis/test_kalman.py -q`.

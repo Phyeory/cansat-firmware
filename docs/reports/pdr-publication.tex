@@ -1,4 +1,3 @@
-
 %=====================================================================
 % ESA CanSat PDR -- compact two-column publication layout
 % Original technical content retained; layout and float handling revised.
@@ -234,22 +233,31 @@ Sensirion SHT45 humidity and temperature sensor (coded over I$^2$C)
 
 Our secondary mission was inspired by the Venera missions by the Soviets to
 explore the atmosphere of Venus, developing on our primary mission and taking
-measurements of parameters such as humidity, VOC concentration, carbon monoxide and hydrogen, cosmic radiation and solar radiation to model the variation of the
-parameters against altitude, to create a holistic model of the earth's
-atmosphere. We aim to investigate whether VOC concentration is a nonlinear
-function of altitude, temperature, pressure, humidity and solar radiation,
-using neural networks to model this relationship.
+measurements of humidity, a gas-sensor response, and solar radiation to model
+how the observed environment varies with altitude. The BME688 provides a
+metal-oxide gas-resistance response that is sensitive to broad gas mixtures;
+this response is not a species-specific VOC concentration or a CO$_2$
+measurement. If a calibrated VOC concentration is required as the mission
+target, a suitable VOC measurement system and reference calibration must be
+selected before collecting model-training labels.
 
 We used a custom PCB to use less power, be more compact and cheaper, allowing
 us to integrate a wide range of sensors, including an LSM6DSV IMU, MLX90395
-magnetometer, BME688 -- a 4 in 1 chemical composition sensor that measures Volatile Organic Compounds (VOCs), Volatile Sulfur Compounds (VSCs), carbon monoxide and hydrogen, a BPW34 photodiode and a MAX-M10S GNSS receiver. Data is
+magnetometer, BME688 gas sensor, and a MAX-M10S GNSS receiver. The BME688
+gas resistance and its own temperature/pressure/humidity outputs are logged
+as sensor channels; any BSEC IAQ or equivalent bVOC output is an algorithm
+estimate, not a direct concentration. No dedicated CO$_2$ sensor is in the
+selected component list. Data is
 sampled at 10\,Hz, logged to a microSD card and transmitted over a 433\,MHz
 Ai-Thinker RA-02 module to a ground station for real-time monitoring and subsequent
 offline processing. We also use an Extended Kalman Filter (EKF), a
 Multiplicative Extended Kalman Filter (MEKF) and a Rauch--Tung--Striebel (RTS)
 smoother to improve the accuracy of our measurements.
 
-Our team decided that it would be an interesting topic to investigate whether atmospheric VOC concentration is a nonlinear function of altitude, temperature, pressure, humidity and solar radiation, and can be described by a \textbf{multivariable mathematical model}.
+Our team intends to investigate how the measured gas response varies with
+altitude, temperature, pressure, and humidity. A model of actual VOC
+concentration requires a calibrated, species-appropriate reference sensor;
+the BME688 resistance alone is not a concentration label.
 Due to our choice of developing our own custom PCB, we are able to
 \textbf{compact many sensors} together. This meant that we are able to record
 enough data to model the entire atmospheric composition at different
@@ -325,7 +333,6 @@ while (1) {
     if (now - last_telemetry >= TELEMETRY_PERIOD_MS) {   /* 1 s */
         last_telemetry = now;
         frame.seq++;                         /* packet number for loss count */
-        frame.rad_cps = (uint16_t)rad_counter_latch();
         char pkt[256];
         int n = telemetry_json(&frame, pkt, sizeof(pkt));
         if (n > 0 && n < 256)
@@ -417,32 +424,19 @@ quaternion, and resets the error state.
 \paragraph{Backward Smoothing (RTS \cite{rts1965}).}
 The altitude and trajectory estimates are refined using a \textbf{Rauch-Tung-Striebel (RTS) smoother} during the offline processing phase. Unlike the forward filter,  the RTS smoother performs a backward recursion through the recorded data instead of using only measurements available up to the real time. It incorporates information from subsequent state estimates to correct earlier estimates, hence producing a more consistent reconstruction of the complete descent trajectory.
 
-\subsection{Data processing into the NN dataset}
-Each sample is stored carrying an VOC concentration band label, which removes the need of hand-labelling. Channels are z-scored with the mean and the standard deviation is stored in the dataset along with the variables, with a sliding windows of 10\,s which cuts up the data into training pieces. The splitting of the data is done with the 70/15/15 proportion for train/validation/test dataset. The splitting allows the trained
-network to be tested on flight time it has never seen (to avoid look-ahead bias or overfitting). Each flight
-yields a \texttt{.npz} file(atmospheric inputs, exact and banded altitude labels,
-windows, statistics) with a metadata JSON and six binned side tables which can used directly for NN training.
-
-\begin{lstlisting}[style=professional,language=Python,caption={Neural-network dataset construction: uniform grid, z-score, sliding windows with a leakage-free chronological split},label={lst:nndata}]
-grid = np.arange(0.0, t[-1], 1.0 / fs)
-for j, c in enumerate(cols):
-    y = pd.Series(df[c]).interpolate(limit_direction="both").to_numpy()
-    X[:, j] = np.interp(grid, t, y)
-
-mu, sd = X.mean(0), X.std(0)
-sd[sd < 1e-9] = 1.0
-Xn = ((X - mu) / sd).astype(np.float32)
-
-i1, i2 = int(T * 0.70), int(T * 0.85)
-for a, b in ((0, i1), (i1, i2), (i2, T)):
-    for s in range(a, b - W + 1, stride):
-        wins.append(Xn[s:s + W].T)
-        ywin.append(phase[s + W - 1])
-\end{lstlisting}
+\subsection{Offline derived analysis}
+The analysis pipeline currently calculates physical quantities from recorded
+pressure, temperature, humidity, gas resistance, inertial, and GNSS inputs.
+It does not generate VOC concentration labels or a training dataset. Any
+future supervised model requires measured reference concentrations, sensor
+calibration, and a firmware log format before training windows can be built.
 
 %=====================================================================
 \subsection{The neural network}
-The neural network is used to model the nonlinear multivariate function of VOC concentration, which uses two types of supervised machine learning algorithms:
+If the team later adds calibrated VOC reference measurements and a validated
+dataset, supervised regression can be evaluated. It must not be presented as
+predicting VOC concentration from BME688 resistance without reference data.
+Candidate methods could include:
 \begin{itemize}
     \item \textbf{Linear regression:} Fitting a line ($y = mx + c$) to a set of data to essentially find a line of best fit.
     \item \textbf{Random forest:} Builds an ensemble of many decision trees.
@@ -522,7 +516,6 @@ SHT45 & 2 & 10.00 \\
 LSM6DSV & 2 & 8.40 \\
 MLX90395 & 2 & 10.40 \\
 BME688 & 2 & 13.00 \\
-BPW34S-Z & 5 & 2.00 \\
 MAX-M10S & 2 & 22.00 \\
 \midrule
 \multicolumn{3}{@{}l}{\textbf{Compute, radio, PCB}} \\
@@ -712,7 +705,6 @@ A central servo inside the can would be connected to four steel cables that run 
     \item IMU: LSM6DSV + MLX90395
     \item Barometer: BMP581
     \item Environ sensor: SHT45
-    \item Cosmic radiation sensor: BPW 34 S-Z
     \item GPS/GNSS sensor: MAX-M10S-00B
     \item Chemical Composition: BME688
 \end{itemize}
@@ -735,7 +727,18 @@ The environ sensor was again very straightforward, with only one good option -- 
 For the GPS/GNSS sensor, there were two main options, both by u-blox -- the SAM-M8Q and the MAX-M10S \cite{ublox_sam_m8q,ublox_max_m10s}. We initially preferred the SAM-M8Q because it meant that we didn't need to route RF signals. However, upon reviewing the MAX-M10S integration manual, we determined that the routing requirements were considerably less complex than initially anticipated, whilst also addressing a key limitation of the SAM-M8Q -- its positioning performance \cite{ublox_max_m10s}. Therefore, we decided to pivot to the MAX-M10S.
 
 \subsection{Chemical composition sensor}
-The Bosch BME688 is our chemical-composition sensor. From a single 3\,$\times$\,3\,mm SMD package it reports volatile organic compound (VOC) and volatile sulfur compound (VSC) resistance, together with carbon monoxide and hydrogen, plus its own pressure, temperature and humidity channels which we use only to cross-check the BMP581 and SHT45 \cite{bme688}.
+The Bosch BME688 is our broad-response gas sensor. Its metal-oxide element
+reports gas resistance, alongside pressure, temperature and humidity; the raw
+resistance is sensitive to gas mixtures but does not identify individual VOC
+or VSC species and does not directly measure CO, H$_2$, or CO$_2$ concentration
+\cite{bme688}. The analysis records resistance-derived conductance and
+relative-response features without labelling them VOC concentration. BSEC
+outputs, if added to firmware, will be recorded separately as algorithm
+estimates (including equivalent bVOC/eCO$_2$, not direct concentrations).
+There is no dedicated CO$_2$ sensor in the selected component list. A true
+CO$_2$ mission measurement requires a dedicated CO$_2$ sensor; a calibrated
+VOC concentration target likewise requires a suitable concentration sensor
+and reference calibration.
 
 \subsection{PCB}
 We decided to design the PCB in KiCAD, because it is free, and has advanced features. In the PCB, we started by roughly positioning each component, before routing the traces. We used the JLCPCB impedance calculator using the 7268 stackup, and found that the USB traces needed to be approximately 0.3195mm wide. Similarly, the antenna traces were calculated at 0.3586mm. For the antenna, we needed to make sure that there was a solid ground plane below the trace, and ground pours around it that were via stitched to the ground layer.
@@ -952,7 +955,7 @@ Telemetry interface & ESP32-S3 Wi-Fi access point and local dashboard & Allows t
 \end{tabularx}
 \end{table}
 
-The CanSat carries seven sensors --- barometer, IMU, magnetometer, temperature and humidity, chemical composition, radiation photodiode and GNSS \cite{bmp581,lsm6dsv,mlx90395,sht45,bme688,bpw34,ublox_max_m10s} --- which the flight computer samples at 10\,Hz. Every reading is written as a CSV row to the microSD card, so the complete flight survives even if the radio drops out. We decided that a compact JSON packet (key numbers plus a sequence number) will be transmitted over the 433\,MHz Ai-Thinker RA-02 module \cite{aithinker,semtech_sx1276} at 10\,dBm, which stays inside the IR~2030 10\% duty-cycle allowance \cite{ofcom}, received by a ground-station laptop that processes all the packets by:
+The CanSat carries six sensor groups --- barometer, IMU, magnetometer, temperature and humidity, chemical composition, and GNSS \cite{bmp581,lsm6dsv,mlx90395,sht45,bme688,ublox_max_m10s} --- which the flight computer samples at 10\,Hz. Every reading is written as a CSV row to the microSD card, so the complete flight survives even if the radio drops out. We decided that a compact JSON packet (key numbers plus a sequence number) will be transmitted over the 433\,MHz Ai-Thinker RA-02 module \cite{aithinker,semtech_sx1276} at 10\,dBm, which stays inside the IR~2030 10\% duty-cycle allowance \cite{ofcom}, received by a ground-station laptop that processes all the packets by:
 \begin{enumerate}
     \item logging every packet
     \item count losses from the sequence numbers
@@ -1271,9 +1274,6 @@ module}, datasheet.
 
 \bibitem{mlx90395}
 Melexis, \emph{MLX90395 Magnetometer IC}, datasheet.
-
-\bibitem{bpw34}
-Vishay Semiconductors, \emph{BPW34: Silicon PIN Photodiode}, datasheet.
 
 \bibitem{sx1262}
 Semtech Corporation, \emph{SX1261/2: Long Range, Low Power, Sub-GHz RF

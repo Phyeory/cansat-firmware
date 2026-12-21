@@ -1,11 +1,8 @@
-"""Plot every CanSat channel and every §3 derived quantity — plain matplotlib.
+"""Plot configured sensor measurements and calculations supported by a log.
 
-Altitude axis = the ★ linear-KF + RTS `h_smooth` (analysis/kalman.py).
-Per-channel PNGs put **altitude on Y** (ascent solid / descent dashed — the
-split at the smoothed-apogee index).  Plus every DATA-PIPELINE.md §4 plot:
-P1 altitude-time, P2 temperature-altitude, P3 descent-rate-time, P4 science
-heatmap, P5 battery+health timeline, P6 oscillation, GNSS−baro Δh, and the
-horizontal-drift map.
+Plots are generated conditionally: altitude profiles need pressure or GNSS;
+filtered velocity needs altitude plus acceleration; attitude/gyro spectra need
+the LSM6DSV channels. Nothing is fabricated for absent sensors.
 
     python3 plot_flight.py SD_LOG.csv --out plots/ [--pad-s 5]
 """
@@ -19,73 +16,51 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from cansat_data import CanSatData, HEALTH_BITS
+from cansat_data import CanSatData
 from atmosphere_estimator import estimate as atmosphere_estimate
-from profile_estimator import binned_profile
+from profile_estimator import binned_profile, gnss_baro_dh
 from derived_estimator import oscillation
+from chemical_estimator import estimate as chemical_estimate
 import kalman as kf
 
-# (canonical column, axis label) — altitude always on Y, channel on X
-CHANNELS = [
-    # §2 raw
-    ("temp_c",      "Temperature (°C)"),
-    ("pressure_hpa", "Pressure (hPa)"),
-    ("alt_m",       "Raw baro altitude (m)"),
-    ("rh_pct",      "Relative humidity (%)"),
-    ("sht_temp_c",  "SHT45 temp (°C)"),
-    ("co2_ppm",     "CO₂ (ppm)"),
-    ("o3",          "Ozone (ppb)"),
-    ("uv_index",    "UV index"),
-    ("uv_raw",      "UV raw counts"),
-    ("ir_counts",   "IR counts"),
-    ("full_counts", "Full-spectrum counts"),
-    ("lux",         "Illuminance (lux)"),
-    ("rad_cps",     "Radiation (counts/s)"),
-    ("acc_x",       "Accel X (m/s²)"),
-    ("acc_y",       "Accel Y (m/s²)"),
-    ("acc_z",       "Accel Z (m/s²)"),
-    ("gyr_x",       "Gyro X (°/s)"),
-    ("gyr_y",       "Gyro Y (°/s)"),
-    ("gyr_z",       "Gyro Z (°/s)"),
-    ("mag_x",       "Mag X (µT)"),
-    ("mag_y",       "Mag Y (µT)"),
-    ("mag_z",       "Mag Z (µT)"),
-    ("vbat_v",      "Battery (V)"),
-    ("sats",        "GNSS satellites"),
-    ("gps_alt_m",   "GNSS altitude (m)"),
-    ("lat",         "GNSS latitude (°)"),
-    ("lon",         "GNSS longitude (°)"),
-    ("seq",         "Radio packet number"),
-    ("health",      "Health bitmask"),
-    # §3 derived — KF stack
-    ("v_smooth",    "Vertical velocity (m/s)"),
-    ("sigma_h",     "Altitude 1σ (m)"),
-    ("sigma_v",     "Velocity 1σ (m/s)"),
-    ("roll_deg",    "Roll (°)"),
-    ("pitch_deg",   "Pitch (°)"),
-    ("yaw_deg",     "Yaw (°)"),
-    ("sigma_tilt_deg", "Attitude 1σ tilt (°)"),
-    ("bgx_dps",     "Gyro bias X (°/s)"),
-    ("bgy_dps",     "Gyro bias Y (°/s)"),
-    ("bgz_dps",     "Gyro bias Z (°/s)"),
-    ("p_N",         "Trajectory north (m)"),
-    ("p_E",         "Trajectory east (m)"),
-    ("v_N",         "Velocity north (m/s)"),
-    ("v_E",         "Velocity east (m/s)"),
-    ("v_D",         "Velocity down (m/s)"),
-    ("sigma_p",     "Position 1σ (m)"),
-    ("sigma_v_traj", "Trajectory velocity 1σ (m/s)"),
-    # §3 derived — formulas
-    ("rho_kgm3",    "Air density (kg/m³)"),
-    ("t_dew_c",     "Dew point (°C)"),
-    ("abs_hum_gm3", "Absolute humidity (g/m³)"),
-    ("dh_gps_baro", "GNSS − baro Δh (m)"),
-    ("osc_freq_hz", "Oscillation frequency (Hz)"),
-    ("osc_amp_dps", "Oscillation amplitude (°/s)"),
-]
-
-HEATMAP_CHANS = ["temp_c", "rh_pct", "co2_ppm", "o3", "uv_index",
-                 "ir_counts", "lux", "rad_cps"]
+CHANNELS = {
+    "temp_c": "BMP581 temperature (°C)",
+    "pressure_hpa": "BMP581 pressure (hPa)",
+    "bme_temp_c": "BME688 temperature (°C)",
+    "bme_pressure_hpa": "BME688 pressure (hPa)",
+    "rh_pct": "BME688 relative humidity (%)",
+    "sht_temp_c": "SHT45 temperature (°C)",
+    "sht_rh_pct": "SHT45 relative humidity (%)",
+    "gas_resistance_ohm": "BME688 gas resistance (Ω)",
+    "co2_ppm": "Measured CO₂ (ppm)",
+    "voc_ppb": "Measured VOC (ppb)",
+    "bsec_iaq": "BSEC indoor-air-quality index (estimated)",
+    "bsec_static_iaq": "BSEC static IAQ (estimated)",
+    "bsec_bvoc_equivalent_ppm": "BSEC breath-VOC equivalent (ppm, estimated)",
+    "bsec_co2_equivalent_ppm": "BSEC CO₂ equivalent (ppm, estimated)",
+    "gas_conductance_us": "Calculated gas conductance (µS)",
+    "gas_log10_resistance_ohm": "Log₁₀ gas resistance (Ω)",
+    "gas_resistance_ratio_first_sample": "Gas resistance / first sample",
+    "acc_x": "Accel X (m/s²)", "acc_y": "Accel Y (m/s²)",
+    "acc_z": "Accel Z (m/s²)",
+    "gyr_x": "Gyro X (°/s)", "gyr_y": "Gyro Y (°/s)",
+    "gyr_z": "Gyro Z (°/s)",
+    "lat": "GNSS latitude (°)", "lon": "GNSS longitude (°)",
+    "gps_alt_m": "GNSS altitude (m)",
+    "alt_m": "Calculated altitude (m)",
+    "v_derivative_mps": "Calculated vertical velocity (m/s)",
+    "gps_minus_baro_alt_m": "GNSS minus pressure altitude (m)",
+    "rho_kgm3": "Calculated air density (kg/m³)",
+    "t_dew_c": "Calculated dew point (°C)",
+    "abs_hum_gm3": "Calculated absolute humidity (g/m³)",
+    "water_vapor_pressure_hpa": "Calculated water-vapor pressure (hPa)",
+    "mixing_ratio_g_per_kg": "Calculated mixing ratio (g/kg)",
+    "specific_humidity_g_per_kg": "Calculated specific humidity (g/kg)",
+    "rho_moist_kgm3": "Calculated moist-air density (kg/m³)",
+    "v_smooth": "Estimated vertical velocity (m/s)",
+    "osc_freq_hz": "Gyro spectral peak (Hz)",
+    "osc_amp_dps": "Gyro spectral amplitude (°/s)",
+}
 
 
 def _asc_desc_split(h: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -109,158 +84,101 @@ def _plot_channel(ax, h, y, label):
 
 def make_plots(d: CanSatData, out: Path, pad_s: float = 5.0,
                stem: str = "flight") -> list[Path]:
-    """Run the KF stack, write every PNG, return the paths written."""
+    """Plot measured channels and explicitly labelled, input-backed calculations."""
     out.mkdir(parents=True, exist_ok=True)
+    series = {name: d.df[name].to_numpy(float) for name in d.df.columns
+              if name in CHANNELS and name != "alt_m"}
+    altitude = d.df["alt_m"].to_numpy(float) if "alt_m" in d.df else None
+    if altitude is not None:
+        series["alt_m"] = altitude
+    if {"gps_alt_m", "alt_m"}.issubset(d.df.columns) \
+            and d.altitude_source == "pressure":
+        series["gps_minus_baro_alt_m"] = gnss_baro_dh(d)["dh_m"].to_numpy(float)
+    calculated = atmosphere_estimate(d)
+    chemical = chemical_estimate(d)
+    for frame in (calculated, chemical):
+        for name in frame.columns:
+            if name != "t":
+                series[name] = frame[name].to_numpy(float)
 
-    att = kf.attitude_filter(d, pad_s=pad_s)
-    alt = kf.altitude_filter(d, att=att, pad_s=pad_s)
-    traj = kf.trajectory_filter(d, att=att, pad_s=pad_s)
-    est = atmosphere_estimate(d)
-    der = oscillation(d)          # window-centred → align to the 10 Hz samples
-    der = der.set_index("t").reindex(d.t).interpolate(
-        limit_direction="both").reset_index()
-    h = alt["h_smooth"].to_numpy(float)
-    t = alt["t"].to_numpy(float)
+    imu = {"acc_x", "acc_y", "acc_z", "gyr_x", "gyr_y", "gyr_z"}
+    have_imu = imu.issubset(d.df.columns)
+    if altitude is not None and "acc_z" in d.df \
+            and d.altitude_source == "pressure":
+        attitude = kf.attitude_filter(d, pad_s=pad_s) if have_imu else None
+        alt_filter = kf.altitude_filter(d, att=attitude, pad_s=pad_s)
+        series["h_smooth"] = alt_filter["h_smooth"].to_numpy(float)
+        series["v_smooth"] = alt_filter["v_smooth"].to_numpy(float)
+        altitude = series["h_smooth"]
+    elif altitude is not None and len(d) > 1:
+        _, series["v_derivative_mps"] = d.get_vel()
+
+    if have_imu:
+        attitude = kf.attitude_filter(d, pad_s=pad_s)
+        for name in ("roll_deg", "pitch_deg", "yaw_deg", "sigma_tilt_deg"):
+            series[name] = attitude[name].to_numpy(float)
+        osc = oscillation(d)
+        osc = osc.set_index("t").reindex(d.t).interpolate(
+            limit_direction="both").reset_index()
+        for name in ("osc_freq_hz", "osc_amp_dps"):
+            series[name] = osc[name].to_numpy(float)
+
     written: list[Path] = []
 
-    # assemble every series by canonical name
-    series: dict[str, np.ndarray] = {}
-    for frame in (d.df, alt, att, traj, est, der):
-        for c in frame.columns:
-            if c != "t":
-                series[c] = frame[c].to_numpy(float)
-    fix = (d.df["sats"].fillna(0) > 0).to_numpy()
-    series["dh_gps_baro"] = np.where(
-        fix, d.df["gps_alt_m"].to_numpy(float) - d.df["alt_m"].to_numpy(float),
-        np.nan)
-    series["sigma_v_traj"] = traj["sigma_v"].to_numpy(float)
-
     def save(fig, name):
-        f = out / f"{stem}_{name}.png"
-        fig.tight_layout(); fig.savefig(f, dpi=150); plt.close(fig)
-        written.append(f)
+        path = out / f"{stem}_{name}.png"
+        fig.tight_layout()
+        fig.savefig(path, dpi=150)
+        plt.close(fig)
+        written.append(path)
 
-    # ---- §4 P1: altitude vs time (compulsory) ----
-    fig, ax = plt.subplots(figsize=(7, 5))
-    ax.plot(t, alt["h_baro"].to_numpy(float), ".", ms=2, alpha=0.4,
-            label="baro raw (pad-zeroed)")
-    ax.plot(t, h, "-", lw=1.5, label="KF + RTS smooth")
-    ax.set_xlabel("Time (s)"); ax.set_ylabel("Altitude (m)")
-    ax.set_title("P1 · Altitude vs time")
-    ax.grid(alpha=0.3); ax.legend()
-    save(fig, "altitude_time")
+    # Plot each measured/calculated channel against altitude only when altitude exists.
+    if altitude is not None and np.isfinite(altitude).sum() > 1:
+        for channel, label in CHANNELS.items():
+            if channel == "alt_m" or channel not in series \
+                    or np.isfinite(series[channel]).sum() < 2:
+                continue
+            fig, ax = plt.subplots(figsize=(5, 7))
+            _plot_channel(ax, altitude, series[channel], label)
+            ax.set_title(f"{label} vs altitude")
+            ax.legend(fontsize=8)
+            save(fig, f"alt_{channel}")
 
-    # ---- §4 P2: temperature vs altitude (compulsory) ----
-    fig, ax = plt.subplots(figsize=(5, 7))
-    _plot_channel(ax, h, series["temp_c"], "Temperature (°C)")
-    ax.set_title("P2 · Temperature vs altitude (compulsory)")
-    ax.legend()
-    save(fig, "temperature_altitude")
+        profile_channels = [name for name in CHANNELS if name in d.df
+                            and name not in {"lat", "lon", "gps_alt_m", "alt_m"}]
+        if profile_channels:
+            profile = binned_profile(d, 50.0, profile_channels)
+            mean_cols = [name for name in profile if name.endswith("_mean")]
+            if len(profile) and mean_cols:
+                values = profile[mean_cols].to_numpy(float)
+                fig, ax = plt.subplots(figsize=(max(6, len(mean_cols) * 1.2), 5))
+                image = ax.imshow(values, aspect="auto", cmap="viridis")
+                ax.set_yticks(range(len(profile)))
+                ax.set_yticklabels([f"{v:.0f}" for v in profile["bin_m"]])
+                ax.set_xticks(range(len(mean_cols)))
+                ax.set_xticklabels([c.removesuffix("_mean") for c in mean_cols],
+                                   rotation=30, ha="right")
+                ax.set_ylabel("Altitude bin centre (m)")
+                ax.set_title("Measured channels binned by altitude")
+                fig.colorbar(image, ax=ax, label="channel units")
+                save(fig, "altitude_profile")
 
-    # ---- §4 P3: descent rate vs time ----
-    fig, ax = plt.subplots(figsize=(7, 5))
-    ax.plot(t, alt["v_kf"].to_numpy(float), lw=0.8, alpha=0.5, label="KF forward")
-    ax.plot(t, alt["v_smooth"].to_numpy(float), lw=1.5, label="KF + RTS smooth")
-    ax.axhline(0, color="k", lw=0.5)
-    ax.set_xlabel("Time (s)"); ax.set_ylabel("Vertical velocity (m/s)")
-    ax.set_title("P3 · Descent rate vs time")
-    ax.grid(alpha=0.3); ax.legend()
-    save(fig, "descent_rate_time")
-
-    # ---- §4 P4: science heatmap (50 m bins × channels) ----
-    prof = binned_profile(d, 50.0, HEATMAP_CHANS)
-    if len(prof):
-        cols = [c for c in prof.columns if c.endswith("_mean")]
-        grid = np.column_stack([prof[c].to_numpy(float) for c in cols])
-        mu = np.nanmean(grid, 0)
-        sd = np.where(np.nanstd(grid, 0) > 0, np.nanstd(grid, 0), 1.0)
-        fig, ax = plt.subplots(figsize=(1.6 * len(cols) + 3, 6))
-        im = ax.imshow((grid - mu) / sd, aspect="auto", cmap="viridis")
-        ax.set_yticks(range(len(prof)))
-        ax.set_yticklabels([f"{b:.0f}" for b in prof["bin_m"]])
-        ax.set_ylabel("Altitude bin centre (m)")
-        ax.set_xticks(range(len(cols)))
-        ax.set_xticklabels([c.replace("_mean", "") for c in cols],
-                           rotation=30, ha="right")
-        ax.set_title("P4 · Science channels vs altitude (z-scored 50 m bins)")
-        fig.colorbar(im, ax=ax, label="z-score")
-        save(fig, "science_heatmap")
-
-    # ---- §4 P5: battery + health timeline ----
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(8, 6), sharex=True)
-    ax1.plot(t, series["vbat_v"], lw=1.2)
-    ax1.set_ylabel("Battery (V)"); ax1.grid(alpha=0.3)
-    ax1.set_title("P5 · Battery + health timeline")
-    for j, bit in enumerate(HEALTH_BITS):
-        col = (d.df["health"].fillna(0).astype(int) & (1 << j)) > 0
-        ax2.step(t, col.astype(float) + j * 1.5, where="post", lw=0.8,
-                 label=bit)
-    ax2.set_xlabel("Time (s)"); ax2.set_ylabel("bit (stacked)")
-    ax2.grid(alpha=0.3); ax2.legend(fontsize=6, ncol=4, loc="best")
-    save(fig, "battery_health_time")
-
-    # ---- §4 P6: oscillation ω vs t ----
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(8, 6), sharex=True)
-    ax1.plot(der["t"], der["osc_freq_hz"], ".", ms=3)
-    ax1.set_ylabel("Dominant frequency (Hz)"); ax1.grid(alpha=0.3)
-    ax1.set_title("P6 · Oscillation (FFT of gyro anomaly)")
-    ax2.plot(der["t"], der["osc_amp_dps"], ".", ms=3)
-    ax2.set_ylabel("Amplitude (°/s)")
-    ax2.set_xlabel("Time (s)"); ax2.grid(alpha=0.3)
-    save(fig, "oscillation_time")
-
-    # ---- §4: GNSS vs baro Δh ----
-    if np.isfinite(series["dh_gps_baro"]).any():
-        fig, ax = plt.subplots(figsize=(7, 5))
-        ax.plot(t, series["dh_gps_baro"], ".", ms=3)
-        ax.axhline(0, color="k", lw=0.5)
-        ax.set_xlabel("Time (s)"); ax.set_ylabel("GNSS − baro Δh (m)")
-        ax.set_title("GNSS vs baro altitude error")
-        ax.grid(alpha=0.3)
-        save(fig, "dh_time")
-
-    # ---- horizontal drift map (smoothed trajectory) ----
-    fig, ax = plt.subplots(figsize=(6, 6))
-    pN, pE = traj["p_N"].to_numpy(float), traj["p_E"].to_numpy(float)
-    asc, desc = _asc_desc_split(h)
-    ax.plot(pE[asc], pN[asc], "-", label="ascent")
-    ax.plot(pE[desc], pN[desc], "--", label="descent")
-    ax.plot(pE[0], pN[0], "ko", ms=4, label="pad")
-    ax.set_xlabel("East (m)"); ax.set_ylabel("North (m)")
-    ax.set_title("Horizontal drift (KF + RTS trajectory)")
-    ax.set_aspect("equal"); ax.grid(alpha=0.3); ax.legend()
-    save(fig, "drift_map")
-
-    # ---- per-channel vs altitude ----
-    for c, label in CHANNELS:
-        if c not in series or np.isfinite(series[c]).sum() < 2:
-            continue
-        fig, ax = plt.subplots(figsize=(5, 7))
-        _plot_channel(ax, h, series[c], label)
-        ax.set_title(f"{label} vs altitude")
-        ax.legend(fontsize=8)
-        save(fig, f"alt_{c}")
-
-    # ---- overview sheet: science channels in one grid ----
-    sci = [c for c, _ in CHANNELS if c in series
-           and c not in ("acc_x", "acc_y", "acc_z", "gyr_x", "gyr_y",
-                         "gyr_z", "mag_x", "mag_y", "mag_z", "roll_deg",
-                         "pitch_deg", "yaw_deg", "lat", "lon", "seq",
-                         "health", "bgx_dps", "bgy_dps", "bgz_dps",
-                         "sigma_h", "sigma_v", "sigma_p", "sigma_v_traj",
-                         "sigma_tilt_deg", "alt_m", "gps_alt_m")]
-    ncol = 4
-    nrow = int(np.ceil(len(sci) / ncol))
-    fig, axes = plt.subplots(nrow, ncol, figsize=(16, 4 * nrow), sharey=True)
-    for ax, c in zip(np.atleast_1d(axes).ravel(), sci):
-        label = dict(CHANNELS)[c]
-        _plot_channel(ax, h, series[c], label)
-        ax.set_title(label, fontsize=9)
-        ax.legend(fontsize=7)
-    for ax in np.atleast_1d(axes).ravel()[len(sci):]:
-        ax.axis("off")
-    fig.suptitle("Science channels vs altitude (KF-smoothed)")
-    save(fig, "overview")
+    # Always offer time-series plots for present, finite numeric channels.
+    plot_channels = [name for name in CHANNELS if name in series
+                     and np.isfinite(series[name]).sum() > 1]
+    if plot_channels:
+        ncols = 3
+        nrows = int(np.ceil(len(plot_channels) / ncols))
+        fig, axes = plt.subplots(nrows, ncols, figsize=(5 * ncols, 3 * nrows),
+                                 squeeze=False)
+        for ax, name in zip(axes.ravel(), plot_channels):
+            ax.plot(d.t, series[name], linewidth=1)
+            ax.set_title(CHANNELS[name])
+            ax.set_xlabel("Time (s)")
+            ax.grid(alpha=0.3)
+        for ax in axes.ravel()[len(plot_channels):]:
+            ax.axis("off")
+        save(fig, "time_series")
     return written
 
 
