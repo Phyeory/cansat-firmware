@@ -1,0 +1,61 @@
+#include "cansat_frame.h"
+
+#include "stm32g4xx_hal.h"
+
+#include <stddef.h>
+
+void cansat_frame_capture(cansat_frame_t *frame, cansat_devices_t *devices)
+{
+  if ((frame == NULL) || (devices == NULL))
+  {
+    return;
+  }
+
+  frame->t_ms = HAL_GetTick();
+  frame->valid_mask = 0U;
+
+  bmp581_data_t bmp;
+  if (bmp581_read(&devices->bmp581, &bmp) == 0)
+  {
+    frame->bmp581 = bmp;
+    frame->valid_mask |= (uint8_t)CANSAT_FRAME_BMP581_VALID;
+  }
+
+  lsm6dsv_data_t imu;
+  if (lsm6dsv_read(&devices->lsm6dsv, &imu) == 0)
+  {
+    frame->imu = imu;
+    frame->valid_mask |= (uint8_t)CANSAT_FRAME_LSM6DSV_VALID;
+  }
+
+  mlx90395_data_t mag;
+  if (mlx90395_read(&devices->mlx90395, &mag) == 0)
+  {
+    frame->mag = mag;
+    frame->valid_mask |= (uint8_t)CANSAT_FRAME_MLX90395_VALID;
+  }
+
+  bme688_data_t bme;
+  if (bme688_read(&devices->bme688, &bme) == 1)
+  {
+    frame->bme688 = bme;
+    frame->valid_mask |= (uint8_t)CANSAT_FRAME_BME688_VALID;
+  }
+
+  sht45_data_t sht;
+  if (sht45_read(&devices->sht45, &sht) == 0)
+  {
+    frame->sht45 = sht;
+    frame->valid_mask |= (uint8_t)CANSAT_FRAME_SHT45_VALID;
+  }
+
+  (void)max_m10s_poll(&devices->gnss);
+  if (devices->gnss.fix != 0U)
+  {
+    frame->lat_deg = devices->gnss.lat_deg;
+    frame->lon_deg = devices->gnss.lon_deg;
+    frame->gps_alt_m = devices->gnss.alt_m;
+    frame->sats = devices->gnss.sats;
+    frame->valid_mask |= (uint8_t)CANSAT_FRAME_GNSS_VALID;
+  }
+}

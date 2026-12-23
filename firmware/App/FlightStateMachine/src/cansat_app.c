@@ -1,0 +1,93 @@
+#include "cansat_app.h"
+
+#include "cansat_init_failure.h"
+#include "stm32g4xx_hal.h"
+
+#include <stddef.h>
+#include <string.h>
+
+int cansat_app_init(cansat_app_t *app,
+                    I2C_HandleTypeDef *i2c1,
+                    SPI_HandleTypeDef *spi1,
+                    SPI_HandleTypeDef *spi2,
+                    SPI_HandleTypeDef *spi3,
+                    UART_HandleTypeDef *usart1,
+                    TIM_HandleTypeDef *tim2)
+{
+  if (app == NULL)
+  {
+    return -1;
+  }
+
+  memset(app, 0, sizeof(*app));
+
+  int init_result = cansat_devices_init(&app->devices,
+                                        i2c1,
+                                        spi1,
+                                        spi2,
+                                        spi3,
+                                        usart1,
+                                        tim2,
+                                        &app->init_status);
+  cansat_telemetry_queue_init(&app->telemetry_queue);
+  cansat_sd_log_init(&app->sd_log,
+                     &app->devices.sdcard,
+                     (app->init_status.sdcard == 0) ? 1U : 0U);
+  cansat_csv_log_init(&app->csv_log,
+                      &app->devices.sdcard,
+                      (app->init_status.sdcard == 0) ? 1U : 0U);
+  cansat_tx_queue_init(&app->tx_queue);
+  if (init_result != 0)
+  {
+    cansat_log_device_init_failures(&app->init_status,
+                                    &app->telemetry_queue,
+                                    &app->sd_log);
+  }
+
+  (void)cansat_calibrate_ground(&app->devices, &app->ground_reference);
+  (void)bme688_start(&app->devices.bme688);
+  (void)sht45_start(&app->devices.sht45);
+
+  return init_result;
+}
+
+void cansat_app_update(cansat_app_t *app)
+{
+  if (app == NULL)
+  {
+    return;
+  }
+
+  uint32_t now_ms = HAL_GetTick();
+
+  if ((now_ms - app->last_sample_ms) >= CANSAT_SAMPLE_PERIOD_MS)
+  {
+    app->last_sample_ms = now_ms;
+    cansat_frame_capture(&app->flight_frame, &app->devices);
+    app->flight_frame.seq = app->frame_seq;
+    app->frame_seq++;
+    (void)cansat_log_frame_csv(&app->csv_log, &app->flight_frame);
+    (void)bme688_start(&app->devices.bme688);
+    (void)sht45_start(&app->devices.sht45);
+  }
+
+  if ((now_ms - app->last_telemetry_ms) >= CANSAT_TELEMETRY_PERIOD_MS)
+  {
+    app->last_telemetry_ms = now_ms;
+    app->tx_seq++;
+    (void)cansat_telemetry_enqueue_frame(&app->tx_queue,
+                                         &app->flight_frame,
+                                         app->tx_seq);
+  }
+
+  cansat_tx_packet_t tx_packet;
+  while (cansat_tx_queue_pop(&app->tx_queue, &tx_packet) == 0)
+  {
+    if (app->init_status.radio == 0)
+    {
+      (void)radio_send(&app->devices.radio,
+                       tx_packet.data,
+                       tx_packet.len);
+    }
+  }
+}

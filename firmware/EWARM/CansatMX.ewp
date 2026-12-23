@@ -352,6 +352,9 @@
         <option>
           <name>CCIncludePath2</name>
           <state>$PROJ_DIR$/../Core/Inc</state>
+          <state>$PROJ_DIR$/../App/Common/inc</state>
+          <state>$PROJ_DIR$/../App/FlightStateMachine/inc</state>
+          <state>$PROJ_DIR$/../App/Telemetry/inc</state>
           <state>$PROJ_DIR$/../Drivers/CanSat/inc</state>
           <state>$PROJ_DIR$/../Drivers/CanSat/third_party/bme68x</state>
           <state>$PROJ_DIR$/../Drivers/STM32G4xx_HAL_Driver/Inc</state>
@@ -1200,9 +1203,6 @@
         <name>$PROJ_DIR$/../Drivers/CanSat/src/cansat_devices.c</name>
       </file>
       <file>
-        <name>$PROJ_DIR$/../Drivers/CanSat/src/cansat_telemetry.c</name>
-      </file>
-      <file>
         <name>$PROJ_DIR$/../Drivers/CanSat/src/cansat_ground_cal.c</name>
       </file>
       <file>
@@ -1213,6 +1213,33 @@
       </file>
       <file>
         <name>$PROJ_DIR$/../Drivers/CanSat/third_party/bme68x/bme68x.c</name>
+      </file>
+    </group>
+    <group>
+      <name>App</name>
+      <file>
+        <name>$PROJ_DIR$/../App/Common/src/cansat_frame.c</name>
+      </file>
+      <file>
+        <name>$PROJ_DIR$/../App/FlightStateMachine/src/cansat_app.c</name>
+      </file>
+      <file>
+        <name>$PROJ_DIR$/../App/Telemetry/src/cansat_event_queue.c</name>
+      </file>
+      <file>
+        <name>$PROJ_DIR$/../App/Telemetry/src/cansat_event_log.c</name>
+      </file>
+      <file>
+        <name>$PROJ_DIR$/../App/Telemetry/src/cansat_init_failure.c</name>
+      </file>
+      <file>
+        <name>$PROJ_DIR$/../App/Telemetry/src/cansat_telemetry_format.c</name>
+      </file>
+      <file>
+        <name>$PROJ_DIR$/../App/Telemetry/src/cansat_csv_log.c</name>
+      </file>
+      <file>
+        <name>$PROJ_DIR$/../App/Telemetry/src/cansat_tx_queue.c</name>
       </file>
     </group>
     <group>
