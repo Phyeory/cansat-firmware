@@ -1200,6 +1200,18 @@
         <name>$PROJ_DIR$/../Drivers/CanSat/src/cansat_devices.c</name>
       </file>
       <file>
+        <name>$PROJ_DIR$/../Drivers/CanSat/src/cansat_telemetry.c</name>
+      </file>
+      <file>
+        <name>$PROJ_DIR$/../Drivers/CanSat/src/cansat_ground_cal.c</name>
+      </file>
+      <file>
+        <name>$PROJ_DIR$/../Drivers/CanSat/src/radio.c</name>
+      </file>
+      <file>
+        <name>$PROJ_DIR$/../Drivers/CanSat/src/servo.c</name>
+      </file>
+      <file>
         <name>$PROJ_DIR$/../Drivers/CanSat/third_party/bme68x/bme68x.c</name>
       </file>
     </group>

@@ -22,6 +22,8 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "cansat_devices.h"
+#include "cansat_ground_cal.h"
+#include "cansat_telemetry.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -54,6 +56,10 @@ PCD_HandleTypeDef hpcd_USB_FS;
 
 /* USER CODE BEGIN PV */
 static cansat_devices_t cansat_devices;
+static cansat_devices_status_t cansat_init_status;
+static cansat_telemetry_queue_t telemetry_queue;
+static cansat_sd_log_t sd_log;
+static cansat_ground_reference_t ground_reference;
 static uint32_t last_sample_ms;
 /* USER CODE END PV */
 
@@ -73,7 +79,69 @@ static void MX_USB_PCD_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-
+static void log_init_failures(void)
+{
+  if (cansat_init_status.bme688 != 0)
+  {
+    (void)cansat_log_init_failure(&telemetry_queue, &sd_log,
+                                  CANSAT_DEVICE_BME688,
+                                  (uint8_t)cansat_init_status.bme688);
+  }
+  if (cansat_init_status.bmp581 != 0)
+  {
+    (void)cansat_log_init_failure(&telemetry_queue, &sd_log,
+                                  CANSAT_DEVICE_BMP581,
+                                  (uint8_t)cansat_init_status.bmp581);
+  }
+  if (cansat_init_status.lsm6dsv != 0)
+  {
+    (void)cansat_log_init_failure(&telemetry_queue, &sd_log,
+                                  CANSAT_DEVICE_LSM6DSV,
+                                  (uint8_t)cansat_init_status.lsm6dsv);
+  }
+  if (cansat_init_status.mlx90395 != 0)
+  {
+    (void)cansat_log_init_failure(&telemetry_queue, &sd_log,
+                                  CANSAT_DEVICE_MLX90395,
+                                  (uint8_t)cansat_init_status.mlx90395);
+  }
+  if (cansat_init_status.sht45 != 0)
+  {
+    (void)cansat_log_init_failure(&telemetry_queue, &sd_log,
+                                  CANSAT_DEVICE_SHT45,
+                                  (uint8_t)cansat_init_status.sht45);
+  }
+  if (cansat_init_status.gnss != 0)
+  {
+    (void)cansat_log_init_failure(&telemetry_queue, &sd_log,
+                                  CANSAT_DEVICE_GNSS,
+                                  (uint8_t)cansat_init_status.gnss);
+  }
+  if (cansat_init_status.sdcard != 0)
+  {
+    (void)cansat_log_init_failure(&telemetry_queue, &sd_log,
+                                  CANSAT_DEVICE_SDCARD,
+                                  (uint8_t)cansat_init_status.sdcard);
+  }
+  if (cansat_init_status.radio != 0)
+  {
+    (void)cansat_log_init_failure(&telemetry_queue, &sd_log,
+                                  CANSAT_DEVICE_RADIO,
+                                  (uint8_t)cansat_init_status.radio);
+  }
+  if (cansat_init_status.servo1 != 0)
+  {
+    (void)cansat_log_init_failure(&telemetry_queue, &sd_log,
+                                  CANSAT_DEVICE_SERVO1,
+                                  (uint8_t)cansat_init_status.servo1);
+  }
+  if (cansat_init_status.servo2 != 0)
+  {
+    (void)cansat_log_init_failure(&telemetry_queue, &sd_log,
+                                  CANSAT_DEVICE_SERVO2,
+                                  (uint8_t)cansat_init_status.servo2);
+  }
+}
 /* USER CODE END 0 */
 
 /**
@@ -113,9 +181,25 @@ int main(void)
   MX_USART1_UART_Init();
   MX_USB_PCD_Init();
   /* USER CODE BEGIN 2 */
-  (void)cansat_devices_init(&cansat_devices, &hi2c1, &hspi1, &hspi3, &huart1);
-  (void)bme688_start(&cansat_devices.bme688);
-  (void)sht45_start(&cansat_devices.sht45);
+  uint8_t init_result = (uint8_t)cansat_devices_init(&cansat_devices,
+                                                      &hi2c1,
+                                                      &hspi1,
+                                                      &hspi2,
+                                                      &hspi3,
+                                                      &huart1,
+                                                      &htim2,
+                                                      &cansat_init_status);
+  cansat_telemetry_queue_init(&telemetry_queue);
+  cansat_sd_log_init(&sd_log,
+                     &cansat_devices.sdcard,
+                     (cansat_init_status.sdcard == 0) ? 1U : 0U);
+  if (init_result != 0U)
+  {
+    log_init_failures();
+  }
+  (void)cansat_calibrate_ground(&cansat_devices, &ground_reference);
+  (uint8_t)bme688_start(&cansat_devices.bme688);
+  (uint8_t)sht45_start(&cansat_devices.sht45);
   /* USER CODE END 2 */
 
   /* Infinite loop */

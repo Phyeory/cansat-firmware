@@ -5,7 +5,9 @@
 #include "lsm6dsv.h"
 #include "max_m10s.h"
 #include "mlx90395.h"
+#include "radio.h"
 #include "sdcard.h"
+#include "servo.h"
 #include "sht45.h"
 
 typedef struct
@@ -17,10 +19,30 @@ typedef struct
   sht45_t sht45;
   max_m10s_t gnss;
   sdcard_t sdcard;
+  radio_t radio;
+  servo_t servo1;
+  servo_t servo2;
 } cansat_devices_t;
+
+typedef struct
+{
+  int bme688;
+  int bmp581;
+  int lsm6dsv;
+  int mlx90395;
+  int sht45;
+  int gnss;
+  int sdcard;
+  int radio;
+  int servo1;
+  int servo2;
+} cansat_devices_status_t;
 
 int cansat_devices_init(cansat_devices_t *devices,
                         I2C_HandleTypeDef *i2c1,
                         SPI_HandleTypeDef *spi1,
+                        SPI_HandleTypeDef *spi2,
                         SPI_HandleTypeDef *spi3,
-                        UART_HandleTypeDef *usart1);
+                        UART_HandleTypeDef *usart1,
+                        TIM_HandleTypeDef *tim2,
+                        cansat_devices_status_t *status);
