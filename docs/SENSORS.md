@@ -17,4 +17,4 @@
 ## Storage and link
 
 - SD card: SPI3, raw block writes (512 bytes), CSV at LBA 4096.
-- Radio: SX127x LoRa, SPI2, 433 MHz, 10 dBm, blocking TX.
+- Radio: SX127x LoRa, SPI2, 434.0 MHz, 250 kHz bandwidth, SF7, 4/5 coding rate, CRC on, sync word 0x12, 10 dBm, blocking TX. The ground station must use the same settings.
