@@ -352,6 +352,8 @@
         <option>
           <name>CCIncludePath2</name>
           <state>$PROJ_DIR$/../Core/Inc</state>
+          <state>$PROJ_DIR$/../Drivers/CanSat/inc</state>
+          <state>$PROJ_DIR$/../Drivers/CanSat/third_party/bme68x</state>
           <state>$PROJ_DIR$/../Drivers/STM32G4xx_HAL_Driver/Inc</state>
           <state>$PROJ_DIR$/../Drivers/STM32G4xx_HAL_Driver/Inc/Legacy</state>
           <state>$PROJ_DIR$/../Drivers/CMSIS/Device/ST/STM32G4xx/Include</state>
@@ -1166,6 +1168,39 @@
       </file>
       <file>
         <name>$PROJ_DIR$/../Drivers/STM32G4xx_HAL_Driver/Src/stm32g4xx_ll_usb.c</name>
+      </file>
+    </group>
+    <group>
+      <name>CanSat</name>
+      <file>
+        <name>$PROJ_DIR$/../Drivers/CanSat/src/cansat_spi.c</name>
+      </file>
+      <file>
+        <name>$PROJ_DIR$/../Drivers/CanSat/src/bmp581.c</name>
+      </file>
+      <file>
+        <name>$PROJ_DIR$/../Drivers/CanSat/src/bme688.c</name>
+      </file>
+      <file>
+        <name>$PROJ_DIR$/../Drivers/CanSat/src/lsm6dsv.c</name>
+      </file>
+      <file>
+        <name>$PROJ_DIR$/../Drivers/CanSat/src/mlx90395.c</name>
+      </file>
+      <file>
+        <name>$PROJ_DIR$/../Drivers/CanSat/src/sht45.c</name>
+      </file>
+      <file>
+        <name>$PROJ_DIR$/../Drivers/CanSat/src/max_m10s.c</name>
+      </file>
+      <file>
+        <name>$PROJ_DIR$/../Drivers/CanSat/src/sdcard.c</name>
+      </file>
+      <file>
+        <name>$PROJ_DIR$/../Drivers/CanSat/src/cansat_devices.c</name>
+      </file>
+      <file>
+        <name>$PROJ_DIR$/../Drivers/CanSat/third_party/bme68x/bme68x.c</name>
       </file>
     </group>
     <group>

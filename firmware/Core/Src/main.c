@@ -21,7 +21,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "cansat_devices.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -53,7 +53,8 @@ UART_HandleTypeDef huart1;
 PCD_HandleTypeDef hpcd_USB_FS;
 
 /* USER CODE BEGIN PV */
-
+static cansat_devices_t cansat_devices;
+static uint32_t last_sample_ms;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -112,7 +113,9 @@ int main(void)
   MX_USART1_UART_Init();
   MX_USB_PCD_Init();
   /* USER CODE BEGIN 2 */
-
+  (void)cansat_devices_init(&cansat_devices, &hi2c1, &hspi1, &hspi3, &huart1);
+  (void)bme688_start(&cansat_devices.bme688);
+  (void)sht45_start(&cansat_devices.sht45);
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -122,6 +125,27 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    uint32_t now_ms = HAL_GetTick();
+    if ((now_ms - last_sample_ms) >= 100U)
+    {
+      bmp581_data_t bmp581;
+      lsm6dsv_data_t lsm6dsv;
+      mlx90395_data_t mlx90395;
+      bme688_data_t bme688;
+      sht45_data_t sht45;
+
+      last_sample_ms = now_ms;
+
+      (void)bmp581_read(&cansat_devices.bmp581, &bmp581);
+      (void)lsm6dsv_read(&cansat_devices.lsm6dsv, &lsm6dsv);
+      (void)mlx90395_read(&cansat_devices.mlx90395, &mlx90395);
+      (void)bme688_read(&cansat_devices.bme688, &bme688);
+      (void)sht45_read(&cansat_devices.sht45, &sht45);
+      max_m10s_poll(&cansat_devices.gnss);
+
+      (void)bme688_start(&cansat_devices.bme688);
+      (void)sht45_start(&cansat_devices.sht45);
+    }
   }
   /* USER CODE END 3 */
 }

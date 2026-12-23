@@ -1,0 +1,31 @@
+#pragma once
+
+#include "stm32g4xx_hal.h"
+
+#define MAX_M10S_UART_BAUD 9600U
+#define MAX_M10S_RX_BUFFER_SIZE 512U
+#define MAX_M10S_LINE_SIZE 100U
+
+typedef struct
+{
+  UART_HandleTypeDef *uart;
+  GPIO_TypeDef *reset_port;
+  uint16_t reset_pin;
+  uint32_t baud;
+  volatile uint8_t rx_buffer[MAX_M10S_RX_BUFFER_SIZE];
+  volatile uint16_t rx_head;
+  volatile uint16_t rx_tail;
+  char line[MAX_M10S_LINE_SIZE];
+  uint16_t line_len;
+  double lat_deg;
+  double lon_deg;
+  float alt_m;
+  uint8_t sats;
+  uint8_t fix;
+  uint8_t updated;
+  uint32_t last_update_ms;
+} max_m10s_t;
+
+int max_m10s_init(max_m10s_t *dev, UART_HandleTypeDef *uart, GPIO_TypeDef *reset_port, uint16_t reset_pin);
+int max_m10s_poll(max_m10s_t *dev);
+void max_m10s_irq_handler(void);
