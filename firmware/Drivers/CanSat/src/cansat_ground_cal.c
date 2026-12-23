@@ -109,5 +109,27 @@ int cansat_calibrate_ground(cansat_devices_t *devices,
     reference->humidity_pct = sht_rh;
   }
 
+  float gnss_alt_sum = 0.0f;
+  uint8_t gnss_count = 0U;
+  uint32_t gnss_start_ms = HAL_GetTick();
+
+  while (((HAL_GetTick() - gnss_start_ms) < CANSAT_GROUND_GNSS_TIMEOUT_MS) &&
+         (gnss_count < CANSAT_GROUND_GNSS_SAMPLES))
+  {
+    (void)max_m10s_poll(&devices->gnss);
+    if (devices->gnss.fix != 0U)
+    {
+      gnss_alt_sum += devices->gnss.alt_m;
+      gnss_count++;
+    }
+    HAL_Delay(100U);
+  }
+
+  if (gnss_count > 0U)
+  {
+    reference->altitude_m = gnss_alt_sum / (float)gnss_count;
+    reference->altitude_valid = 1U;
+  }
+
   return (reference->pressure_valid != 0U) ? 0 : -2;
 }

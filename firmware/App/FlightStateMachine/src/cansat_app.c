@@ -1,4 +1,5 @@
 #include "cansat_app.h"
+#include "cansat_state.h"
 
 #include "cansat_init_failure.h"
 #include "stm32g4xx_hal.h"
@@ -45,12 +46,14 @@ int cansat_app_init(cansat_app_t *app,
   }
 
   (void)cansat_calibrate_ground(&app->devices, &app->ground_reference);
+  (void)cansat_state_init(&app->state_machine, &app->ground_reference);
   (void)bme688_start(&app->devices.bme688);
   (void)sht45_start(&app->devices.sht45);
 
   return init_result;
 }
 
+/** Need to change this entire logic to base on statemachine. */
 void cansat_app_update(cansat_app_t *app)
 {
   if (app == NULL)
@@ -90,4 +93,10 @@ void cansat_app_update(cansat_app_t *app)
                        tx_packet.len);
     }
   }
+
+
+  /* Update the state machine with the latest frame and timestamp. */
+
+  /* Based on the state, do the appropriate actions -- call different sampling methods, sending stuff .etc.*/
+    cansat_state_t current_state = cansat_state_get(&app->state_machine);
 }
