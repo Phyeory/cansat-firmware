@@ -20,8 +20,8 @@ typedef struct
   max_m10s_t gnss;
   sdcard_t sdcard;
   radio_t radio;
-  servo_t servo1;
-  servo_t servo2;
+  servo_t servo1; /* SG90 - parachute */
+  servo_t servo2; /* M0090 - fins */
 } cansat_devices_t;
 
 typedef struct

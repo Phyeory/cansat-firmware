@@ -24,12 +24,14 @@ typedef struct
   uint8_t enabled;
 } servo_t;
 
+/* SG90 (parachute): 500-2400 us, 180 deg */
 #define SERVO_SG90_MIN_PULSE_US   500U
 #define SERVO_SG90_MAX_PULSE_US   2400U
 #define SERVO_SG90_MAX_ANGLE_DEG  180.0f
-#define SERVO_FS90R_MIN_PULSE_US  700U
-#define SERVO_FS90R_MAX_PULSE_US  2300U
-#define SERVO_FS90R_STOP_PULSE_US 1500U
+/* M0090 (fins): 900-2100 us, 120 deg */
+#define SERVO_M0090_MIN_PULSE_US  900U
+#define SERVO_M0090_MAX_PULSE_US  2100U
+#define SERVO_M0090_MAX_ANGLE_DEG 120.0f
 #define SERVO_CENTER_PULSE_US     1500U
 
 int servo_init(servo_t *dev,

@@ -35,6 +35,7 @@ int cansat_devices_init(cansat_devices_t *devices,
                              RADIO_nRST_Pin,
                              433000000U,
                              10U);
+  /* servo1: SG90 (parachute), servo2: M0090 (fins) */
   status->servo1 = servo_init(&devices->servo1,
                               tim2,
                               TIM_CHANNEL_1,
@@ -54,10 +55,10 @@ int cansat_devices_init(cansat_devices_t *devices,
   }
   if (status->servo2 == 0)
   {
-    (void)servo_configure_continuous(&devices->servo2,
-                                     SERVO_FS90R_MIN_PULSE_US,
-                                     SERVO_FS90R_MAX_PULSE_US,
-                                     SERVO_FS90R_STOP_PULSE_US);
+    (void)servo_configure_positional(&devices->servo2,
+                                     SERVO_M0090_MIN_PULSE_US,
+                                     SERVO_M0090_MAX_PULSE_US,
+                                     SERVO_M0090_MAX_ANGLE_DEG);
   }
 
   if ((status->bme688 != 0) || (status->bmp581 != 0) ||
