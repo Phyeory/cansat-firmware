@@ -33,7 +33,7 @@ int cansat_devices_init(cansat_devices_t *devices,
                              RADIO_nCS_Pin,
                              RADIO_nRST_GPIO_Port,
                              RADIO_nRST_Pin,
-                             433000000U,
+                             434000000U,
                              10U);
   /* servo1: SG90 (parachute), servo2: M0090 (fins) */
   status->servo1 = servo_init(&devices->servo1,
