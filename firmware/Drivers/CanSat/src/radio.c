@@ -124,7 +124,7 @@ int radio_init(radio_t *dev,
   (void)write_reg(dev, SX127X_REG_FIFO_TX_BASE_ADDR, 0x00U);
   (void)write_reg(dev, SX127X_REG_FIFO_ADDR_PTR, 0x00U);
   (void)write_reg(dev, SX127X_REG_SYNC_WORD, 0x12U);
-  (void)write_reg(dev, SX127X_REG_MODEM_CONFIG_1, 0x72U);
+  (void)write_reg(dev, SX127X_REG_MODEM_CONFIG_1, 0x82U);
   (void)write_reg(dev, SX127X_REG_MODEM_CONFIG_2, 0x74U);
   (void)write_reg(dev, SX127X_REG_MODEM_CONFIG_3, 0x04U);
   (void)write_reg(dev, SX127X_REG_PREAMBLE_MSB, 0x00U);
