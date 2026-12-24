@@ -88,6 +88,15 @@ void cansat_app_update(cansat_app_t *app)
     {
       (void)servo_set_angle(&app->devices.servo2,
                 SERVO_M0090_MAX_ANGLE_DEG); /* Move fins to maximum angle. */
+      (void)servo_enable(&app->devices.servo2);
+    }
+    if (app->state_machine.state == CANSAT_STATE_DESCENT)
+    {
+      (void)servo_set_angle(&app->devices.servo1,
+                SERVO_SG90_MAX_ANGLE_DEG); 
+
+      (void)servo_enable(&app->devices.servo1);
+      /* Move parachute servo to maximum angle. */
     }
 
   }

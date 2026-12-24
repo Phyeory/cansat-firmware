@@ -32,7 +32,7 @@ void cansat_frame_capture(cansat_frame_t *frame,
     frame->valid_mask |= (uint8_t)CANSAT_FRAME_MLX90395_VALID;
   }
 
-  if (state->state != CANSAT_STATE_INIT && state->state != CANSAT_STATE_ASCENT)
+  if (state->state != CANSAT_STATE_ASCENT)
   {
 
     bmp581_data_t bmp;
