@@ -54,6 +54,8 @@ This directory contains CanSat-specific hardware access code, such as sensor, se
 
 A header is a module contract, not automatic global access. Prefer explicit context/handle arguments and shared data types over mutable globals. Include only the declarations other modules need; keep private helpers and implementation state in the `.c` file.
 
+Project-owned status APIs use the conventions documented in [FIRMWARE-STATUS-CODES.md](FIRMWARE-STATUS-CODES.md); do not apply those conventions to HAL or vendor APIs directly.
+
 ### Flight state machine: `firmware/App/FlightStateMachine/`
 
 The state machine owns flight phases, transition rules, and decisions based on current measurements and status. For example, it may decide that an actuator should be enabled or that a telemetry event should be sent. It should not directly manipulate SPI/I²C/UART registers or contain sensor-driver code.
