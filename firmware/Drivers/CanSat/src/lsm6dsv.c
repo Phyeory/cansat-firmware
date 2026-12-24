@@ -75,34 +75,34 @@ int lsm6dsv_init(lsm6dsv_t *dev, SPI_HandleTypeDef *spi, GPIO_TypeDef *cs_port, 
   if ((read_regs(dev, LSM6DSV_REG_WHO_AM_I, &who_am_i, 1U) != 0) ||
       (who_am_i != LSM6DSV_WHO_AM_I_VALUE))
   {
-    return -2;
+    return -1;
   }
 
   if (write_reg(dev, LSM6DSV_REG_CTRL3, LSM6DSV_SW_RESET) != 0)
   {
-    return -3;
+    return -1;
   }
   HAL_Delay(10U);
 
   if (write_reg(dev, LSM6DSV_REG_CTRL3, LSM6DSV_BDU_IF_INC) != 0)
   {
-    return -4;
+    return -1;
   }
   if (write_reg(dev, LSM6DSV_REG_CTRL8, LSM6DSV_FS_8G) != 0)
   {
-    return -5;
+    return -1;
   }
   if (write_reg(dev, LSM6DSV_REG_CTRL6, LSM6DSV_FS_2000DPS) != 0)
   {
-    return -6;
+    return -1;
   }
   if (write_reg(dev, LSM6DSV_REG_CTRL1, LSM6DSV_ODR_120HZ) != 0)
   {
-    return -7;
+    return -1;
   }
   if (write_reg(dev, LSM6DSV_REG_CTRL2, LSM6DSV_ODR_120HZ) != 0)
   {
-    return -8;
+    return -1;
   }
 
   return 0;
@@ -136,5 +136,5 @@ int lsm6dsv_read(lsm6dsv_t *dev, lsm6dsv_data_t *data)
   data->gyr_y = (float)gy / LSM6DSV_GYR_LSB_PER_DPS;
   data->gyr_z = (float)gz / LSM6DSV_GYR_LSB_PER_DPS;
 
-  return 0;
+  return 1;
 }

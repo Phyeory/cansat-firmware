@@ -111,13 +111,13 @@ int sdcard_init(sdcard_t *dev, SPI_HandleTypeDef *spi, GPIO_TypeDef *cs_port, ui
 
   if (send_command(dev, 0U, 0U, 0x95U) != 0x01U)
   {
-    return -2;
+    return -1;
   }
 
   response = send_command(dev, 8U, 0x000001AAU, 0x87U);
   if (response != 0x01U)
   {
-    return -3;
+    return -1;
   }
 
   for (uint16_t retry = 0U; retry < 1000U; retry++)
@@ -132,12 +132,12 @@ int sdcard_init(sdcard_t *dev, SPI_HandleTypeDef *spi, GPIO_TypeDef *cs_port, ui
   }
   if (response != 0x00U)
   {
-    return -4;
+    return -1;
   }
 
   if (send_command(dev, 16U, SD_BLOCK_SIZE, 0x01U) != 0x00U)
   {
-    return -5;
+    return -1;
   }
 
   return 0;
@@ -156,7 +156,7 @@ int sdcard_write_block(sdcard_t *dev, uint32_t lba, const uint8_t *data)
 
   if (send_command(dev, 24U, lba, 0x01U) != 0x00U)
   {
-    return -2;
+    return -1;
   }
 
   cs_low(dev);
@@ -165,7 +165,7 @@ int sdcard_write_block(sdcard_t *dev, uint32_t lba, const uint8_t *data)
       (spi_xfer(dev, crc, &response, 2U) != 0))
   {
     cs_high(dev);
-    return -3;
+    return -1;
   }
 
   response = 0xFFU;
@@ -174,7 +174,7 @@ int sdcard_write_block(sdcard_t *dev, uint32_t lba, const uint8_t *data)
     if (spi_xfer(dev, crc, &response, 1U) != 0)
     {
       cs_high(dev);
-      return -4;
+      return -1;
     }
     if ((response & 0x1FU) != 0x1FU)
     {
@@ -184,13 +184,13 @@ int sdcard_write_block(sdcard_t *dev, uint32_t lba, const uint8_t *data)
   if ((response & 0x1FU) != 0x05U)
   {
     cs_high(dev);
-    return -5;
+    return -1;
   }
 
   if (wait_ready(dev, SD_TIMEOUT_MS) != 0)
   {
     cs_high(dev);
-    return -6;
+    return -1;
   }
 
   cs_high(dev);

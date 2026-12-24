@@ -25,14 +25,14 @@ int cansat_sd_log_append(cansat_sd_log_t *log,
   }
   if (log->sd_ready == 0U)
   {
-    return -2;
+    return -1;
   }
 
   if ((log->used + sizeof(*event)) > CANSAT_SD_BLOCK_SIZE)
   {
     if (cansat_sd_log_flush(log) != 0)
     {
-      return -3;
+      return -1;
     }
   }
 
@@ -60,7 +60,7 @@ int cansat_sd_log_flush(cansat_sd_log_t *log)
 
   if (sdcard_write_block(log->sd, log->next_lba, log->block) != 0)
   {
-    return -2;
+    return -1;
   }
 
   log->next_lba++;

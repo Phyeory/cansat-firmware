@@ -73,7 +73,7 @@ int bme688_init(bme688_t *dev, SPI_HandleTypeDef *spi, GPIO_TypeDef *cs_port, ui
 
   if (bme68x_init(&dev->dev) != BME68X_OK)
   {
-    return -2;
+    return -1;
   }
 
   conf.filter = BME68X_FILTER_OFF;
@@ -83,7 +83,7 @@ int bme688_init(bme688_t *dev, SPI_HandleTypeDef *spi, GPIO_TypeDef *cs_port, ui
   conf.os_temp = BME68X_OS_2X;
   if (bme68x_set_conf(&conf, &dev->dev) != BME68X_OK)
   {
-    return -3;
+    return -1;
   }
 
   heatr_conf.enable = BME68X_ENABLE;
@@ -91,7 +91,7 @@ int bme688_init(bme688_t *dev, SPI_HandleTypeDef *spi, GPIO_TypeDef *cs_port, ui
   heatr_conf.heatr_dur = 100U;
   if (bme68x_set_heatr_conf(BME68X_FORCED_MODE, &heatr_conf, &dev->dev) != BME68X_OK)
   {
-    return -4;
+    return -1;
   }
 
   return 0;

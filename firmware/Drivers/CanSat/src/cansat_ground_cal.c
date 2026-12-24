@@ -23,7 +23,7 @@ int cansat_calibrate_ground(cansat_devices_t *devices,
   for (uint8_t i = 0U; i < CANSAT_GROUND_BMP_SAMPLES; i++)
   {
     bmp581_data_t bmp;
-    if ((bmp581_read(&devices->bmp581, &bmp) == 0) &&
+    if ((bmp581_read(&devices->bmp581, &bmp) == 1) &&
         (bmp.pressure_hpa > 100.0f) && (bmp.pressure_hpa < 1200.0f))
     {
       bmp_pressure_sum += bmp.pressure_hpa;
@@ -67,7 +67,7 @@ int cansat_calibrate_ground(cansat_devices_t *devices,
     if (sht45_start(&devices->sht45) == 0)
     {
       HAL_Delay(20U);
-      if (sht45_read(&devices->sht45, &sht) == 0)
+      if (sht45_read(&devices->sht45, &sht) == 1)
       {
         sht_temp_sum += sht.temp_c;
         sht_rh_sum += sht.rh_pct;
@@ -131,5 +131,5 @@ int cansat_calibrate_ground(cansat_devices_t *devices,
     reference->altitude_valid = 1U;
   }
 
-  return (reference->pressure_valid != 0U) ? 0 : -2;
+  return (reference->pressure_valid != 0U) ? 0 : -1;
 }

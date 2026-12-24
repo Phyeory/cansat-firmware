@@ -93,7 +93,7 @@ int servo_enable(servo_t *dev)
 
   if (HAL_TIM_PWM_Start(dev->tim, dev->channel) != HAL_OK)
   {
-    return -2;
+    return -1;
   }
   HAL_GPIO_WritePin(dev->enable_port, dev->enable_pin, GPIO_PIN_SET);
   dev->enabled = 1U;

@@ -37,7 +37,7 @@ static int csv_append_bytes(cansat_csv_log_t *log,
   {
     if (cansat_csv_log_flush(log) != 0)
     {
-      return -3;
+      return -1;
     }
   }
 
@@ -56,7 +56,7 @@ int cansat_csv_log_append_row(cansat_csv_log_t *log,
   }
   if (log->sd_ready == 0U)
   {
-    return -2;
+    return -1;
   }
 
   if (log->header_written == 0U)
@@ -93,7 +93,7 @@ int cansat_csv_log_flush(cansat_csv_log_t *log)
 
   if (sdcard_write_block(log->sd, log->next_lba, log->block) != 0)
   {
-    return -2;
+    return -1;
   }
 
   log->next_lba++;
@@ -106,13 +106,13 @@ int cansat_log_frame_csv(cansat_csv_log_t *log,
 {
   char row[CANSAT_CSV_ROW_MAX_SIZE];
 
-  int row_len = cansat_frame_to_csv(frame, row, (uint16_t)sizeof(row));
-  if (row_len <= 0)
+  uint16_t row_len = 0U;
+  if (cansat_frame_to_csv(frame, row, (uint16_t)sizeof(row), &row_len) != 0)
   {
     return -1;
   }
 
-  int result = cansat_csv_log_append_row(log, row, (uint16_t)row_len);
+  int result = cansat_csv_log_append_row(log, row, row_len);
   if (result == 0)
   {
     result = cansat_csv_log_flush(log);

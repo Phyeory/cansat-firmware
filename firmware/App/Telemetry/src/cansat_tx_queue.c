@@ -58,11 +58,12 @@ int cansat_telemetry_enqueue_frame(cansat_tx_queue_t *queue,
 {
   char json[CANSAT_TX_PACKET_SIZE + 1U];
 
-  int len = cansat_frame_to_json(frame,
-                                 seq,
-                                 json,
-                                 (uint16_t)sizeof(json));
-  if ((len <= 0) || (len > (int)CANSAT_TX_PACKET_SIZE))
+  uint16_t len = 0U;
+  if (cansat_frame_to_json(frame,
+                           seq,
+                           json,
+                           (uint16_t)sizeof(json),
+                           &len) != 0)
   {
     return -1;
   }

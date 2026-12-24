@@ -67,22 +67,22 @@ int bmp581_init(bmp581_t *dev, SPI_HandleTypeDef *spi, GPIO_TypeDef *cs_port, ui
   HAL_Delay(2U);
   if ((read_regs(dev, BMP581_REG_CHIP_ID, &chip_id, 1U) != 0) || (chip_id != BMP581_CHIP_ID))
   {
-    return -2;
+    return -1;
   }
 
   if (write_reg(dev, BMP581_REG_CMD, BMP581_CMD_SOFT_RESET) != 0)
   {
-    return -3;
+    return -1;
   }
   HAL_Delay(3U);
 
   if (write_reg(dev, BMP581_REG_OSR_CONFIG, BMP581_OSR_CONFIG_VALUE) != 0)
   {
-    return -4;
+    return -1;
   }
   if (write_reg(dev, BMP581_REG_ODR_CONFIG, BMP581_ODR_CONFIG_VALUE) != 0)
   {
-    return -5;
+    return -1;
   }
 
   return 0;
@@ -117,5 +117,5 @@ int bmp581_read(bmp581_t *dev, bmp581_data_t *data)
   data->temp_c = (float)temp_raw / 65536.0f;
   data->pressure_hpa = ((float)press_raw / 64.0f) / 100.0f;
 
-  return 0;
+  return 1;
 }

@@ -27,5 +27,6 @@ typedef struct
 } max_m10s_t;
 
 int max_m10s_init(max_m10s_t *dev, UART_HandleTypeDef *uart, GPIO_TypeDef *reset_port, uint16_t reset_pin);
+/* Poll returns 1 when updates were consumed, 0 when none are available, -1 on error. */
 int max_m10s_poll(max_m10s_t *dev);
 void max_m10s_irq_handler(void);

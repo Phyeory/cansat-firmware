@@ -40,7 +40,7 @@ int mlx90395_init(mlx90395_t *dev, SPI_HandleTypeDef *spi, GPIO_TypeDef *cs_port
   (void)send_command(dev, MLX_CMD_EXIT_MODE);
   if (send_command(dev, MLX_CMD_EXIT_MODE) == 0xFFU)
   {
-    return -2;
+    return -1;
   }
   HAL_Delay(10U);
 
@@ -49,7 +49,7 @@ int mlx90395_init(mlx90395_t *dev, SPI_HandleTypeDef *spi, GPIO_TypeDef *cs_port
     uint8_t rx[1] = {0U};
     if (cansat_spi_transfer(dev->spi, dev->cs_port, dev->cs_pin, tx, rx, 1U) != 0)
     {
-      return -3;
+      return -1;
     }
   }
   HAL_Delay(10U);

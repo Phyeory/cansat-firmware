@@ -1,14 +1,25 @@
 #include "cansat_state.h"
 
-#include "cansat_app.h"
-
-#include "cansat_frame.h"
-#include "cansat_ground_cal.h"
-
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
 
+static uint8_t ground_calibration_complete(const cansat_ground_reference_t *calibration)
+{
+    return (calibration != NULL) &&
+           (calibration->pressure_valid != 0U) &&
+           (calibration->altitude_valid != 0U) &&
+           (calibration->gas_valid != 0U);
+}
+
+static void set_calibrated_thresholds(cansat_state_machine_t *sm,
+                                      const cansat_ground_reference_t *calibration)
+{
+    sm->thresholds.liftoff_altitude_m = calibration->altitude_m;
+    sm->thresholds.landing_altitude_m = calibration->altitude_m + 60.0f;
+    sm->thresholds.apogee_confirm_samples = 20U;
+    sm->thresholds.landing_confirm_samples = 50U;
+}
 
 
 int cansat_state_init(cansat_state_machine_t *sm,
@@ -20,25 +31,13 @@ int cansat_state_init(cansat_state_machine_t *sm,
     }
 
     memset(sm, 0, sizeof(*sm));
-    memset(&sm->thresholds, 0, sizeof(sm->thresholds));
 
-    while(sm->calibration_valid != 0U)
-    {
-        /* Wait for the state machine to be reset before re-initializing. */
     sm->state = CANSAT_STATE_INIT;
-    memcpy(&sm->calibration, calibration, sizeof(*calibration));
-    sm->calibration_valid = (calibration->pressure_valid != 0U) & (calibration->altitude_valid != 0U) & (calibration->gas_valid != 0U) ? 1U : 0U;
+    if (ground_calibration_complete(calibration) != 0U)
+    {
+        set_calibrated_thresholds(sm, calibration);
+        sm->state = CANSAT_STATE_ASCENT;
     }
-
-    sm->thresholds.liftoff_altitude_m = calibration->altitude_m;
-    sm->thresholds.apogee_drop_m = 600.0f;
-    sm->thresholds.landing_altitude_m = sm->thresholds.liftoff_altitude_m + 60.0;
-
-    sm->thresholds.liftoff_confirm_samples = 10U;
-    sm->thresholds.apogee_confirm_samples = 10U;
-    sm->thresholds.landing_confirm_samples = 10U;
-
-    sm->state = CANSAT_STATE_ASCENT;
 
     return 0;
 }
@@ -47,11 +46,58 @@ int cansat_state_init(cansat_state_machine_t *sm,
 
 int cansat_state_update(cansat_state_machine_t *sm,
                         const cansat_frame_t *frame,
-                        uint32_t now_ms)
-{}
+                        const cansat_ground_reference_t *calibration)
+{
+    if ((sm == NULL) || (frame == NULL) || (calibration == NULL))
+    {
+        return -1;
+    }
 
+    if (ground_calibration_complete(calibration) == 0U)
+    {
+        sm->state = CANSAT_STATE_INIT;
+        sm->apogee_confirm_count = 0U;
+        sm->landing_confirm_count = 0U;
+        return 0;
+    }
+
+    if (sm->state == CANSAT_STATE_INIT)
+    {
+        set_calibrated_thresholds(sm, calibration);
+        sm->state = CANSAT_STATE_ASCENT;
+    }
+    else{
+
+        if (frame->valid_mask & CANSAT_FRAME_GNSS_VALID != 0U){
+            float altitude = frame->gps_alt_m;
+
+            if (altitude < sm->thresholds.landing_altitude_m & sm->state == CANSAT_STATE_DESCENT){
+                sm->landing_confirm_count++;
+            }
+        }
+
+        else if ((frame->valid_mask & CANSAT_FRAME_LSM6DSV_VALID) != 0U){
+            float y_accel = frame->imu.acc_y;
+
+            if (y_accel < 0.5f & sm->state != CANSAT_STATE_LANDING){
+                sm->apogee_confirm_count++;
+            }
+        }
+        if(sm->landing_confirm_count >= sm->thresholds.landing_confirm_samples & sm->state == CANSAT_STATE_DESCENT){
+            sm->state = CANSAT_STATE_LANDING;
+            sm->landing_confirm_count = 0U;
+        }
+
+        if(sm->apogee_confirm_count >= sm->thresholds.apogee_confirm_samples & sm->state != CANSAT_STATE_LANDING){
+            sm->state = CANSAT_STATE_DESCENT;
+            sm->apogee_confirm_count = 0U;
+        }
+    }
+    return 0;
+}
 
 /* Returns the current flight state of the state machine based on state machine data *sm*/
 cansat_state_t cansat_state_get(const cansat_state_machine_t *sm)
 {
+    return (sm != NULL) ? sm->state : CANSAT_STATE_INIT;
 }

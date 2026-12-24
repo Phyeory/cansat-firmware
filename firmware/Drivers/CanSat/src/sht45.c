@@ -44,7 +44,7 @@ int sht45_init(sht45_t *dev, I2C_HandleTypeDef *i2c)
 
   if (write_cmd(dev, SHT_CMD_SOFT_RESET) != 0)
   {
-    return -2;
+    return -1;
   }
 
   HAL_Delay(2U);
@@ -79,7 +79,7 @@ int sht45_read(sht45_t *dev, sht45_data_t *data)
 
   if ((crc8(&raw[0], 2U) != raw[2]) || (crc8(&raw[3], 2U) != raw[5]))
   {
-    return -2;
+    return -1;
   }
 
   uint16_t raw_temp = (uint16_t)(((uint16_t)raw[0] << 8) | raw[1]);
@@ -97,5 +97,5 @@ int sht45_read(sht45_t *dev, sht45_data_t *data)
   }
   data->rh_pct = rh;
 
-  return 0;
+  return 1;
 }

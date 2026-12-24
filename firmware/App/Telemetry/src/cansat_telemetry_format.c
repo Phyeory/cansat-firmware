@@ -160,13 +160,16 @@ static void json_fixed(strbuf_t *sb,
 
 int cansat_frame_to_csv(const cansat_frame_t *frame,
                         char *out,
-                        uint16_t out_size)
+                        uint16_t out_size,
+                        uint16_t *written)
 {
-  if ((frame == NULL) || (out == NULL) || (out_size == 0U))
+  if ((frame == NULL) || (out == NULL) || (out_size == 0U) ||
+      (written == NULL))
   {
     return -1;
   }
 
+  *written = 0U;
   strbuf_t sb;
   sb_init(&sb, out, out_size);
   uint8_t first = 1U;
@@ -221,7 +224,13 @@ int cansat_frame_to_csv(const cansat_frame_t *frame,
   }
   sb_putc(&sb, '\n');
 
-  return (sb.ok != 0U) ? (int)sb.len : -1;
+  if (sb.ok == 0U)
+  {
+    return -1;
+  }
+
+  *written = sb.len;
+  return 0;
 }
 
 static int build_frame_json(const cansat_frame_t *frame,
@@ -280,17 +289,26 @@ static int build_frame_json(const cansat_frame_t *frame,
 int cansat_frame_to_json(const cansat_frame_t *frame,
                          uint32_t seq,
                          char *out,
-                         uint16_t out_size)
+                         uint16_t out_size,
+                         uint16_t *written)
 {
-  if ((frame == NULL) || (out == NULL) || (out_size == 0U))
+  if ((frame == NULL) || (out == NULL) || (out_size == 0U) ||
+      (written == NULL))
   {
     return -1;
   }
 
+  *written = 0U;
   int len = build_frame_json(frame, seq, out, out_size, 1U);
   if (len < 0)
   {
     len = build_frame_json(frame, seq, out, out_size, 0U);
   }
-  return len;
+  if (len < 0)
+  {
+    return -1;
+  }
+
+  *written = (uint16_t)len;
+  return 0;
 }

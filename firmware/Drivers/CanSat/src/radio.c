@@ -108,12 +108,12 @@ int radio_init(radio_t *dev,
 
   if (read_reg(dev, SX127X_REG_VERSION) != SX127X_VERSION_VALUE)
   {
-    return -2;
+    return -1;
   }
 
   if (write_reg(dev, SX127X_REG_OP_MODE, SX127X_LORA_BIT | SX127X_MODE_SLEEP) != 0)
   {
-    return -3;
+    return -1;
   }
 
   uint32_t frf = (uint32_t)(((uint64_t)dev->frequency_hz * 524288ULL) / 32000000ULL);
@@ -137,7 +137,7 @@ int radio_init(radio_t *dev,
   if (write_reg(dev, SX127X_REG_OP_MODE,
                 SX127X_LORA_BIT | SX127X_MODE_STANDBY) != 0)
   {
-    return -4;
+    return -1;
   }
 
   return 0;
@@ -154,7 +154,7 @@ int radio_send(radio_t *dev, const uint8_t *data, uint16_t len)
   if (write_reg(dev, SX127X_REG_OP_MODE,
                 SX127X_LORA_BIT | SX127X_MODE_STANDBY) != 0)
   {
-    return -2;
+    return -1;
   }
 
   (void)write_reg(dev, SX127X_REG_FIFO_ADDR_PTR, 0x00U);
@@ -162,14 +162,14 @@ int radio_send(radio_t *dev, const uint8_t *data, uint16_t len)
   (void)write_reg(dev, SX127X_REG_PAYLOAD_LENGTH, (uint8_t)len);
   if (write_burst(dev, SX127X_REG_FIFO, data, len) != 0)
   {
-    return -3;
+    return -1;
   }
 
   (void)write_reg(dev, SX127X_REG_IRQ_FLAGS, 0xFFU);
   if (write_reg(dev, SX127X_REG_OP_MODE,
                 SX127X_LORA_BIT | SX127X_MODE_TX) != 0)
   {
-    return -4;
+    return -1;
   }
 
   uint32_t start = HAL_GetTick();

@@ -18,4 +18,5 @@ typedef struct
 
 int sht45_init(sht45_t *dev, I2C_HandleTypeDef *i2c);
 int sht45_start(sht45_t *dev);
+/* Return 1 when a sample is read, 0 if no new sample is ready (where supported), or -1 on error. */
 int sht45_read(sht45_t *dev, sht45_data_t *data);

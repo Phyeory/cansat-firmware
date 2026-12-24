@@ -45,8 +45,8 @@ int cansat_app_init(cansat_app_t *app,
                                     &app->sd_log);
   }
 
-  (void)cansat_calibrate_ground(&app->devices, &app->ground_reference);
   (void)cansat_state_init(&app->state_machine, &app->ground_reference);
+  (void)cansat_calibrate_ground(&app->devices, &app->ground_reference);
   (void)bme688_start(&app->devices.bme688);
   (void)sht45_start(&app->devices.sht45);
 
@@ -69,6 +69,9 @@ void cansat_app_update(cansat_app_t *app)
     cansat_frame_capture(&app->flight_frame, &app->devices);
     app->flight_frame.seq = app->frame_seq;
     app->frame_seq++;
+    (void)cansat_state_update(&app->state_machine,
+                  &app->flight_frame,
+                  &app->ground_reference);
     (void)cansat_log_frame_csv(&app->csv_log, &app->flight_frame);
     (void)bme688_start(&app->devices.bme688);
     (void)sht45_start(&app->devices.sht45);

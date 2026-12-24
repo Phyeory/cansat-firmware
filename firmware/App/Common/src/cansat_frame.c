@@ -15,21 +15,21 @@ void cansat_frame_capture(cansat_frame_t *frame, cansat_devices_t *devices)
   frame->valid_mask = 0U;
 
   bmp581_data_t bmp;
-  if (bmp581_read(&devices->bmp581, &bmp) == 0)
+  if (bmp581_read(&devices->bmp581, &bmp) == 1)
   {
     frame->bmp581 = bmp;
     frame->valid_mask |= (uint8_t)CANSAT_FRAME_BMP581_VALID;
   }
 
   lsm6dsv_data_t imu;
-  if (lsm6dsv_read(&devices->lsm6dsv, &imu) == 0)
+  if (lsm6dsv_read(&devices->lsm6dsv, &imu) == 1)
   {
     frame->imu = imu;
     frame->valid_mask |= (uint8_t)CANSAT_FRAME_LSM6DSV_VALID;
   }
 
   mlx90395_data_t mag;
-  if (mlx90395_read(&devices->mlx90395, &mag) == 0)
+  if (mlx90395_read(&devices->mlx90395, &mag) == 1)
   {
     frame->mag = mag;
     frame->valid_mask |= (uint8_t)CANSAT_FRAME_MLX90395_VALID;
@@ -43,7 +43,7 @@ void cansat_frame_capture(cansat_frame_t *frame, cansat_devices_t *devices)
   }
 
   sht45_data_t sht;
-  if (sht45_read(&devices->sht45, &sht) == 0)
+  if (sht45_read(&devices->sht45, &sht) == 1)
   {
     frame->sht45 = sht;
     frame->valid_mask |= (uint8_t)CANSAT_FRAME_SHT45_VALID;

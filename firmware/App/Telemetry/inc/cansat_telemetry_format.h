@@ -4,10 +4,13 @@
 
 #include <stdint.h>
 
+/* Formatters return 0 on success or -1 on failure; written receives the byte count. */
 int cansat_frame_to_csv(const cansat_frame_t *frame,
                         char *out,
-                        uint16_t out_size);
+                        uint16_t out_size,
+                        uint16_t *written);
 int cansat_frame_to_json(const cansat_frame_t *frame,
                          uint32_t seq,
                          char *out,
-                         uint16_t out_size);
+                         uint16_t out_size,
+                         uint16_t *written);
