@@ -1,9 +1,10 @@
 #pragma once
 
-#include "cansat_frame.h"
 #include "cansat_ground_cal.h"
 
 #include <stdint.h>
+
+typedef struct cansat_frame cansat_frame_t;
 
 /* Flight phases. INIT is the pre-flight setup phase; the other four are the
  * flight states the state machine transitions between. */
@@ -27,7 +28,7 @@ typedef struct
 } cansat_state_thresholds_t;
 
 /* Persistent state-machine state and transition counters. */
-typedef struct
+typedef struct cansat_state_machine
 {
   cansat_state_t state;                /* Current flight state. */
   cansat_state_thresholds_t thresholds; /* Thresholds configured during initialization. */

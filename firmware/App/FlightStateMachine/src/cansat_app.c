@@ -65,16 +65,31 @@ void cansat_app_update(cansat_app_t *app)
 
   if ((now_ms - app->last_sample_ms) >= CANSAT_SAMPLE_PERIOD_MS)
   {
-    app->last_sample_ms = now_ms;
-    cansat_frame_capture(&app->flight_frame, &app->devices);
+    app->last_sample_ms = now_ms; /* set the last sample time to now (when the sample is taken)*/
+
+    /* Capture the latest frame from the devices. */
+    cansat_frame_capture(&app->flight_frame, &app->devices, &app->state_machine);
     app->flight_frame.seq = app->frame_seq;
     app->frame_seq++;
+
+
     (void)cansat_state_update(&app->state_machine,
                   &app->flight_frame,
-                  &app->ground_reference);
-    (void)cansat_log_frame_csv(&app->csv_log, &app->flight_frame);
+                  &app->ground_reference); /*updates with the latest frame */
+
+    (void)cansat_log_frame_csv(&app->csv_log, &app->flight_frame); /** Log the frame to CSV (Storing)*/
+
+    if (app->state_machine.state == CANSAT_STATE_DESCENT || app->state_machine.state == CANSAT_STATE_LANDING)
+    {
     (void)bme688_start(&app->devices.bme688);
     (void)sht45_start(&app->devices.sht45);
+    }
+    if (app->state_machine.state == CANSAT_STATE_LANDING)
+    {
+      (void)servo_set_angle(&app->devices.servo2,
+                SERVO_M0090_MAX_ANGLE_DEG); /* Move fins to maximum angle. */
+    }
+
   }
 
   if ((now_ms - app->last_telemetry_ms) >= CANSAT_TELEMETRY_PERIOD_MS)
@@ -96,10 +111,4 @@ void cansat_app_update(cansat_app_t *app)
                        tx_packet.len);
     }
   }
-
-
-  /* Update the state machine with the latest frame and timestamp. */
-
-  /* Based on the state, do the appropriate actions -- call different sampling methods, sending stuff .etc.*/
-    cansat_state_t current_state = cansat_state_get(&app->state_machine);
 }

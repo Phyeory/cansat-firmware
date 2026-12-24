@@ -1,4 +1,5 @@
 #include "cansat_state.h"
+#include "cansat_frame.h"
 
 #include <stdint.h>
 #include <stddef.h>
@@ -66,29 +67,35 @@ int cansat_state_update(cansat_state_machine_t *sm,
         set_calibrated_thresholds(sm, calibration);
         sm->state = CANSAT_STATE_ASCENT;
     }
-    else{
-
-        if (frame->valid_mask & CANSAT_FRAME_GNSS_VALID != 0U){
+    else
+    {
+        if ((frame->valid_mask & CANSAT_FRAME_GNSS_VALID) != 0U)
+        {
             float altitude = frame->gps_alt_m;
 
-            if (altitude < sm->thresholds.landing_altitude_m & sm->state == CANSAT_STATE_DESCENT){
+            if (altitude < sm->thresholds.landing_altitude_m && sm->state == CANSAT_STATE_DESCENT)
+            {
                 sm->landing_confirm_count++;
             }
         }
-
-        else if ((frame->valid_mask & CANSAT_FRAME_LSM6DSV_VALID) != 0U){
+        else if ((frame->valid_mask & CANSAT_FRAME_LSM6DSV_VALID) != 0U)
+        {
             float y_accel = frame->imu.acc_y;
 
-            if (y_accel < 0.5f & sm->state != CANSAT_STATE_LANDING){
+            if (y_accel < 0.5f && sm->state != CANSAT_STATE_LANDING)
+            {
                 sm->apogee_confirm_count++;
             }
         }
-        if(sm->landing_confirm_count >= sm->thresholds.landing_confirm_samples & sm->state == CANSAT_STATE_DESCENT){
+
+        if (sm->landing_confirm_count >= sm->thresholds.landing_confirm_samples && sm->state == CANSAT_STATE_DESCENT)
+        {
             sm->state = CANSAT_STATE_LANDING;
             sm->landing_confirm_count = 0U;
         }
 
-        if(sm->apogee_confirm_count >= sm->thresholds.apogee_confirm_samples & sm->state != CANSAT_STATE_LANDING){
+        if (sm->apogee_confirm_count >= sm->thresholds.apogee_confirm_samples && sm->state != CANSAT_STATE_LANDING)
+        {
             sm->state = CANSAT_STATE_DESCENT;
             sm->apogee_confirm_count = 0U;
         }

@@ -2,24 +2,21 @@
 
 #include "stm32g4xx_hal.h"
 
+#include "cansat_state.h"
+
 #include <stddef.h>
 
-void cansat_frame_capture(cansat_frame_t *frame, cansat_devices_t *devices)
+void cansat_frame_capture(cansat_frame_t *frame,
+                          cansat_devices_t *devices,
+                          cansat_state_machine_t *state)
 {
-  if ((frame == NULL) || (devices == NULL))
+  if ((frame == NULL) || (devices == NULL) || (state == NULL))
   {
     return;
   }
 
   frame->t_ms = HAL_GetTick();
   frame->valid_mask = 0U;
-
-  bmp581_data_t bmp;
-  if (bmp581_read(&devices->bmp581, &bmp) == 1)
-  {
-    frame->bmp581 = bmp;
-    frame->valid_mask |= (uint8_t)CANSAT_FRAME_BMP581_VALID;
-  }
 
   lsm6dsv_data_t imu;
   if (lsm6dsv_read(&devices->lsm6dsv, &imu) == 1)
@@ -35,18 +32,30 @@ void cansat_frame_capture(cansat_frame_t *frame, cansat_devices_t *devices)
     frame->valid_mask |= (uint8_t)CANSAT_FRAME_MLX90395_VALID;
   }
 
-  bme688_data_t bme;
-  if (bme688_read(&devices->bme688, &bme) == 1)
+  if (state->state != CANSAT_STATE_INIT && state->state != CANSAT_STATE_ASCENT)
   {
-    frame->bme688 = bme;
-    frame->valid_mask |= (uint8_t)CANSAT_FRAME_BME688_VALID;
-  }
 
-  sht45_data_t sht;
-  if (sht45_read(&devices->sht45, &sht) == 1)
-  {
-    frame->sht45 = sht;
-    frame->valid_mask |= (uint8_t)CANSAT_FRAME_SHT45_VALID;
+    bmp581_data_t bmp;
+    if (bmp581_read(&devices->bmp581, &bmp) == 1)
+    {
+      frame->bmp581 = bmp;
+      frame->valid_mask |= (uint8_t)CANSAT_FRAME_BMP581_VALID;
+    }
+
+
+    bme688_data_t bme;
+    if (bme688_read(&devices->bme688, &bme) == 1)
+    {
+      frame->bme688 = bme;
+      frame->valid_mask |= (uint8_t)CANSAT_FRAME_BME688_VALID;
+    }
+
+    sht45_data_t sht;
+    if (sht45_read(&devices->sht45, &sht) == 1)
+    {
+      frame->sht45 = sht;
+      frame->valid_mask |= (uint8_t)CANSAT_FRAME_SHT45_VALID;
+    }
   }
 
   (void)max_m10s_poll(&devices->gnss);

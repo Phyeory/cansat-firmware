@@ -20,9 +20,7 @@ typedef struct
   cansat_csv_log_t csv_log;
   cansat_tx_queue_t tx_queue;
   cansat_ground_reference_t ground_reference;
-  cansat_state_t current_state;
   cansat_state_machine_t state_machine;
-  cansat_state_decision_t state_decisions;
   cansat_frame_t flight_frame;
   uint32_t last_sample_ms;
   uint32_t last_telemetry_ms;

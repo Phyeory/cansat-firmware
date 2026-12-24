@@ -4,6 +4,8 @@
 
 #include <stdint.h>
 
+typedef struct cansat_state_machine cansat_state_machine_t;
+
 typedef enum
 {
   CANSAT_FRAME_BMP581_VALID = (1U << 0),
@@ -14,7 +16,7 @@ typedef enum
   CANSAT_FRAME_GNSS_VALID = (1U << 5)
 } cansat_frame_valid_t;
 
-typedef struct
+typedef struct cansat_frame
 {
   uint32_t t_ms;
   uint32_t seq;
@@ -30,4 +32,6 @@ typedef struct
   uint8_t sats;
 } cansat_frame_t;
 
-void cansat_frame_capture(cansat_frame_t *frame, cansat_devices_t *devices);
+void cansat_frame_capture(cansat_frame_t *frame,
+                          cansat_devices_t *devices,
+                          cansat_state_machine_t *state);
