@@ -117,22 +117,34 @@ int radio_init(radio_t *dev,
   }
 
   uint32_t frf = (uint32_t)(((uint64_t)dev->frequency_hz * 524288ULL) / 32000000ULL);
-  (void)write_reg(dev, SX127X_REG_FRF_MSB, (uint8_t)(frf >> 16));
-  (void)write_reg(dev, SX127X_REG_FRF_MID, (uint8_t)(frf >> 8));
-  (void)write_reg(dev, SX127X_REG_FRF_LSB, (uint8_t)frf);
+  if ((write_reg(dev, SX127X_REG_FRF_MSB, (uint8_t)(frf >> 16)) != 0) ||
+      (write_reg(dev, SX127X_REG_FRF_MID, (uint8_t)(frf >> 8)) != 0) ||
+      (write_reg(dev, SX127X_REG_FRF_LSB, (uint8_t)frf) != 0))
+  {
+    return -1;
+  }
 
-  (void)write_reg(dev, SX127X_REG_FIFO_TX_BASE_ADDR, 0x00U);
-  (void)write_reg(dev, SX127X_REG_FIFO_ADDR_PTR, 0x00U);
-  (void)write_reg(dev, SX127X_REG_SYNC_WORD, 0x12U);
-  (void)write_reg(dev, SX127X_REG_MODEM_CONFIG_1, 0x82U);
-  (void)write_reg(dev, SX127X_REG_MODEM_CONFIG_2, 0x74U);
-  (void)write_reg(dev, SX127X_REG_MODEM_CONFIG_3, 0x04U);
-  (void)write_reg(dev, SX127X_REG_PREAMBLE_MSB, 0x00U);
-  (void)write_reg(dev, SX127X_REG_PREAMBLE_LSB, 0x08U);
+  if ((write_reg(dev, SX127X_REG_FIFO_TX_BASE_ADDR, 0x00U) != 0) ||
+      (write_reg(dev, SX127X_REG_FIFO_ADDR_PTR, 0x00U) != 0) ||
+      (write_reg(dev, SX127X_REG_SYNC_WORD, RADIO_SYNC_WORD_VALUE) != 0) ||
+      (write_reg(dev, SX127X_REG_MODEM_CONFIG_1,
+                 RADIO_MODEM_CONFIG_1_VALUE) != 0) ||
+      (write_reg(dev, SX127X_REG_MODEM_CONFIG_2,
+                 RADIO_MODEM_CONFIG_2_VALUE) != 0) ||
+      (write_reg(dev, SX127X_REG_MODEM_CONFIG_3,
+                 RADIO_MODEM_CONFIG_3_VALUE) != 0) ||
+      (write_reg(dev, SX127X_REG_PREAMBLE_MSB, 0x00U) != 0) ||
+      (write_reg(dev, SX127X_REG_PREAMBLE_LSB, 0x08U) != 0))
+  {
+    return -1;
+  }
 
   uint8_t output_power = (dev->power_dbm > 2U) ? (uint8_t)(dev->power_dbm - 2U) : 0U;
-  (void)write_reg(dev, SX127X_REG_PA_CONFIG,
-                  (uint8_t)(0x80U | 0x70U | (output_power & 0x0FU)));
+  if (write_reg(dev, SX127X_REG_PA_CONFIG,
+                (uint8_t)(0x80U | 0x70U | (output_power & 0x0FU))) != 0)
+  {
+    return -1;
+  }
 
   if (write_reg(dev, SX127X_REG_OP_MODE,
                 SX127X_LORA_BIT | SX127X_MODE_STANDBY) != 0)
@@ -157,17 +169,20 @@ int radio_send(radio_t *dev, const uint8_t *data, uint16_t len)
     return -1;
   }
 
-  (void)write_reg(dev, SX127X_REG_FIFO_ADDR_PTR, 0x00U);
-  (void)write_reg(dev, SX127X_REG_FIFO_TX_BASE_ADDR, 0x00U);
-  (void)write_reg(dev, SX127X_REG_PAYLOAD_LENGTH, (uint8_t)len);
+  if ((write_reg(dev, SX127X_REG_FIFO_ADDR_PTR, 0x00U) != 0) ||
+      (write_reg(dev, SX127X_REG_FIFO_TX_BASE_ADDR, 0x00U) != 0) ||
+      (write_reg(dev, SX127X_REG_PAYLOAD_LENGTH, (uint8_t)len) != 0))
+  {
+    return -1;
+  }
   if (write_burst(dev, SX127X_REG_FIFO, data, len) != 0)
   {
     return -1;
   }
 
-  (void)write_reg(dev, SX127X_REG_IRQ_FLAGS, 0xFFU);
-  if (write_reg(dev, SX127X_REG_OP_MODE,
-                SX127X_LORA_BIT | SX127X_MODE_TX) != 0)
+  if ((write_reg(dev, SX127X_REG_IRQ_FLAGS, 0xFFU) != 0) ||
+      (write_reg(dev, SX127X_REG_OP_MODE,
+                 SX127X_LORA_BIT | SX127X_MODE_TX) != 0))
   {
     return -1;
   }
@@ -187,5 +202,46 @@ int radio_send(radio_t *dev, const uint8_t *data, uint16_t len)
   (void)write_reg(dev, SX127X_REG_OP_MODE,
                   SX127X_LORA_BIT | SX127X_MODE_STANDBY);
 
-  return ((flags & SX127X_IRQ_TX_DONE) != 0U) ? 0 : -5;
+  return ((flags & SX127X_IRQ_TX_DONE) != 0U) ? 0 : -1;
+}
+
+int radio_check_config(radio_t *dev)
+{
+  if ((dev == NULL) || (dev->spi == NULL) || (dev->cs_port == NULL) ||
+      (dev->frequency_hz == 0U))
+  {
+    return -1;
+  }
+
+  uint32_t frf = (uint32_t)(((uint64_t)dev->frequency_hz * 524288ULL) / 32000000ULL);
+  uint8_t output_power = (dev->power_dbm > 2U) ? (uint8_t)(dev->power_dbm - 2U) : 0U;
+  uint8_t expected_pa = (uint8_t)(0x80U | 0x70U | (output_power & 0x0FU));
+
+  if (read_reg(dev, SX127X_REG_VERSION) != SX127X_VERSION_VALUE)
+  {
+    return -1;
+  }
+  if ((read_reg(dev, SX127X_REG_FRF_MSB) != (uint8_t)(frf >> 16)) ||
+      (read_reg(dev, SX127X_REG_FRF_MID) != (uint8_t)(frf >> 8)) ||
+      (read_reg(dev, SX127X_REG_FRF_LSB) != (uint8_t)frf))
+  {
+    return -1;
+  }
+  if ((read_reg(dev, SX127X_REG_MODEM_CONFIG_1) != RADIO_MODEM_CONFIG_1_VALUE) ||
+      (read_reg(dev, SX127X_REG_MODEM_CONFIG_2) != RADIO_MODEM_CONFIG_2_VALUE) ||
+      (read_reg(dev, SX127X_REG_MODEM_CONFIG_3) != RADIO_MODEM_CONFIG_3_VALUE))
+  {
+    return -1;
+  }
+  if ((read_reg(dev, SX127X_REG_SYNC_WORD) != RADIO_SYNC_WORD_VALUE) ||
+      (read_reg(dev, SX127X_REG_PREAMBLE_MSB) != 0x00U) ||
+      (read_reg(dev, SX127X_REG_PREAMBLE_LSB) != 0x08U) ||
+      (read_reg(dev, SX127X_REG_PA_CONFIG) != expected_pa) ||
+      (read_reg(dev, SX127X_REG_OP_MODE) !=
+       (uint8_t)(SX127X_LORA_BIT | SX127X_MODE_STANDBY)))
+  {
+    return -1;
+  }
+
+  return 0;
 }

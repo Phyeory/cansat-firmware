@@ -484,9 +484,10 @@ def trajectory_filter(d: CanSatData, att: pd.DataFrame | None = None,
     z0 = pad_zero(h_baro, t, c["pad_s"])
     h_baro = h_baro - z0
 
-    fix = ((d.df["sats"].fillna(0) > c["gps_gate_sats"])
-           & d.df["lat"].notna()).to_numpy() if "sats" in d.df else \
-        d.df["lat"].notna().to_numpy()
+    fix = np.array(((d.df["sats"].fillna(0) > c["gps_gate_sats"])
+                    & d.df["lat"].notna()).to_numpy(), dtype=bool, copy=True) \
+        if "sats" in d.df else \
+        np.array(d.df["lat"].notna().to_numpy(), dtype=bool, copy=True)
     lat = d.df["lat"].to_numpy(float); lon = d.df["lon"].to_numpy(float)
     galt = d.df["gps_alt_m"].to_numpy(float)
     fix &= np.isfinite(lon) & np.isfinite(galt)

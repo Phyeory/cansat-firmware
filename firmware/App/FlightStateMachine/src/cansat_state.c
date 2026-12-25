@@ -69,35 +69,65 @@ int cansat_state_update(cansat_state_machine_t *sm,
     }
     else
     {
-        if ((frame->valid_mask & CANSAT_FRAME_GNSS_VALID) != 0U)
+        if (sm->state == CANSAT_STATE_ASCENT)
         {
-            float altitude = frame->gps_alt_m;
-
-            if (altitude < sm->thresholds.landing_altitude_m && sm->state == CANSAT_STATE_DESCENT)
+            if ((frame->valid_mask & CANSAT_FRAME_LSM6DSV_VALID) != 0U)
             {
-                sm->landing_confirm_count++;
+                if (frame->imu.acc_y < 0.5f)
+                {
+                    sm->apogee_confirm_count++;
+                }
+                else
+                {
+                    sm->apogee_confirm_count = 0U;
+                }
+            }
+            else
+            {
+                sm->apogee_confirm_count = 0U;
             }
         }
-        else if ((frame->valid_mask & CANSAT_FRAME_LSM6DSV_VALID) != 0U)
+        else
         {
-            float y_accel = frame->imu.acc_y;
-
-            if (y_accel < 0.5f && sm->state != CANSAT_STATE_LANDING)
-            {
-                sm->apogee_confirm_count++;
-            }
+            sm->apogee_confirm_count = 0U;
         }
 
-        if (sm->landing_confirm_count >= sm->thresholds.landing_confirm_samples && sm->state == CANSAT_STATE_DESCENT)
+        if (sm->state == CANSAT_STATE_DESCENT)
         {
-            sm->state = CANSAT_STATE_LANDING;
+            if ((frame->valid_mask & CANSAT_FRAME_GNSS_VALID) != 0U)
+            {
+                if (frame->gps_alt_m < sm->thresholds.landing_altitude_m)
+                {
+                    sm->landing_confirm_count++;
+                }
+                else
+                {
+                    sm->landing_confirm_count = 0U;
+                }
+            }
+            else
+            {
+                sm->landing_confirm_count = 0U;
+            }
+        }
+        else
+        {
             sm->landing_confirm_count = 0U;
         }
 
-        if (sm->apogee_confirm_count >= sm->thresholds.apogee_confirm_samples && sm->state != CANSAT_STATE_LANDING)
+        if ((sm->state == CANSAT_STATE_ASCENT) &&
+            (sm->apogee_confirm_count >= sm->thresholds.apogee_confirm_samples))
         {
             sm->state = CANSAT_STATE_DESCENT;
             sm->apogee_confirm_count = 0U;
+            sm->landing_confirm_count = 0U;
+        }
+
+        if ((sm->state == CANSAT_STATE_DESCENT) &&
+            (sm->landing_confirm_count >= sm->thresholds.landing_confirm_samples))
+        {
+            sm->state = CANSAT_STATE_LANDING;
+            sm->landing_confirm_count = 0U;
         }
     }
     return 0;
@@ -107,4 +137,19 @@ int cansat_state_update(cansat_state_machine_t *sm,
 cansat_state_t cansat_state_get(const cansat_state_machine_t *sm)
 {
     return (sm != NULL) ? sm->state : CANSAT_STATE_INIT;
+}
+
+uint32_t cansat_state_actions(cansat_state_t state)
+{
+    switch (state)
+    {
+    case CANSAT_STATE_DESCENT:
+        return (uint32_t)CANSAT_ACTION_DEPLOY_PARACHUTE;
+    case CANSAT_STATE_LANDING:
+        return (uint32_t)CANSAT_ACTION_DEPLOY_FINS;
+    case CANSAT_STATE_INIT:
+    case CANSAT_STATE_ASCENT:
+    default:
+        return (uint32_t)CANSAT_ACTION_NONE;
+    }
 }

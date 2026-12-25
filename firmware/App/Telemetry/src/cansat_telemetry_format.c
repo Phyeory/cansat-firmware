@@ -245,6 +245,7 @@ static int build_frame_json(const cansat_frame_t *frame,
   uint8_t bmp_valid = ((frame->valid_mask & CANSAT_FRAME_BMP581_VALID) != 0U);
   uint8_t bme_valid = ((frame->valid_mask & CANSAT_FRAME_BME688_VALID) != 0U);
   uint8_t imu_valid = ((frame->valid_mask & CANSAT_FRAME_LSM6DSV_VALID) != 0U);
+  uint8_t sht_valid = ((frame->valid_mask & CANSAT_FRAME_SHT45_VALID) != 0U);
   uint8_t gnss_valid = ((frame->valid_mask & CANSAT_FRAME_GNSS_VALID) != 0U);
 
   sb_putc(&sb, '{');
@@ -258,9 +259,16 @@ static int build_frame_json(const cansat_frame_t *frame,
   }
   if (bme_valid != 0U)
   {
+    json_fixed(&sb, &first, "bme_temp_c", frame->bme688.temp_c, 2U);
+    json_fixed(&sb, &first, "bme_pressure_hpa", frame->bme688.pressure_hpa, 2U);
     json_fixed(&sb, &first, "rh_pct", frame->bme688.rh_pct, 2U);
     json_fixed(&sb, &first, "gas_resistance_ohm",
                frame->bme688.gas_resistance_ohm, 1U);
+  }
+  if (sht_valid != 0U)
+  {
+    json_fixed(&sb, &first, "sht_temp_c", frame->sht45.temp_c, 2U);
+    json_fixed(&sb, &first, "sht_rh_pct", frame->sht45.rh_pct, 2U);
   }
   if (imu_valid != 0U)
   {
@@ -310,5 +318,37 @@ int cansat_frame_to_json(const cansat_frame_t *frame,
   }
 
   *written = (uint16_t)len;
+  return 0;
+}
+
+int cansat_telemetry_event_to_json(const cansat_telemetry_event_t *event,
+                                   char *out,
+                                   uint16_t out_size,
+                                   uint16_t *written)
+{
+  if ((event == NULL) || (out == NULL) || (out_size == 0U) ||
+      (written == NULL))
+  {
+    return -1;
+  }
+
+  *written = 0U;
+  strbuf_t sb;
+  sb_init(&sb, out, out_size);
+  uint8_t first = 1U;
+
+  sb_putc(&sb, '{');
+  json_u32(&sb, &first, "t_ms", event->timestamp_ms);
+  json_u32(&sb, &first, "type", event->type);
+  json_u32(&sb, &first, "device", event->device);
+  json_u32(&sb, &first, "status", event->status);
+  json_u32(&sb, &first, "detail", event->detail);
+  sb_putc(&sb, '}');
+
+  if (sb.ok == 0U)
+  {
+    return -1;
+  }
+  *written = sb.len;
   return 0;
 }

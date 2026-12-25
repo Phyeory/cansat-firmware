@@ -112,13 +112,17 @@ int main(void)
   MX_USART1_UART_Init();
   MX_USB_PCD_Init();
   /* USER CODE BEGIN 2 */
-  (void)cansat_app_init(&cansat_app,
-                        &hi2c1,
-                        &hspi1,
-                        &hspi2,
-                        &hspi3,
-                        &huart1,
-                        &htim2);
+  int app_init_result = cansat_app_init(&cansat_app,
+                                        &hi2c1,
+                                        &hspi1,
+                                        &hspi2,
+                                        &hspi3,
+                                        &huart1,
+                                        &htim2);
+  if (app_init_result != 0)
+  {
+    cansat_app_disarm(&cansat_app);
+  }
   /* USER CODE END 2 */
 
   /* Infinite loop */

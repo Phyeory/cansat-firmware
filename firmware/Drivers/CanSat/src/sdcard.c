@@ -196,3 +196,56 @@ int sdcard_write_block(sdcard_t *dev, uint32_t lba, const uint8_t *data)
   cs_high(dev);
   return 0;
 }
+
+int sdcard_read_block(sdcard_t *dev, uint32_t lba, uint8_t *data)
+{
+  uint8_t dummy = 0xFFU;
+  uint8_t response = 0xFFU;
+  uint8_t crc_tx[2] = {0xFFU, 0xFFU};
+  uint8_t crc_rx[2] = {0U, 0U};
+
+  if ((dev == NULL) || (data == NULL))
+  {
+    return -1;
+  }
+
+  if (send_command(dev, 17U, lba, 0x01U) != 0x00U)
+  {
+    return -1;
+  }
+
+  cs_low(dev);
+  uint32_t start = HAL_GetTick();
+  do
+  {
+    if (spi_xfer(dev, &dummy, &response, 1U) != 0)
+    {
+      cs_high(dev);
+      return -1;
+    }
+    if (response == 0xFEU)
+    {
+      break;
+    }
+  } while ((HAL_GetTick() - start) < SD_TIMEOUT_MS);
+
+  if (response != 0xFEU)
+  {
+    cs_high(dev);
+    return -1;
+  }
+
+  if (HAL_SPI_Receive(dev->spi, data, SD_BLOCK_SIZE, SD_TIMEOUT_MS) != HAL_OK)
+  {
+    cs_high(dev);
+    return -1;
+  }
+  if (spi_xfer(dev, crc_tx, crc_rx, 2U) != 0)
+  {
+    cs_high(dev);
+    return -1;
+  }
+
+  cs_high(dev);
+  return 0;
+}

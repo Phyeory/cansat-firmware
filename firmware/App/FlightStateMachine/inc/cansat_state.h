@@ -27,6 +27,13 @@ typedef struct
   uint32_t landing_confirm_samples;     /* Consecutive samples below landing threshold. */
 } cansat_state_thresholds_t;
 
+typedef enum
+{
+  CANSAT_ACTION_NONE = 0U,
+  CANSAT_ACTION_DEPLOY_PARACHUTE = (1U << 0),
+  CANSAT_ACTION_DEPLOY_FINS = (1U << 1)
+} cansat_action_t;
+
 /* Persistent state-machine state and transition counters. */
 typedef struct cansat_state_machine
 {
@@ -51,3 +58,6 @@ int cansat_state_update(cansat_state_machine_t *sm,
 
 /* Return the current flight state, or CANSAT_STATE_INIT if sm is NULL. */
 cansat_state_t cansat_state_get(const cansat_state_machine_t *sm);
+
+/* Return the actuator action mask requested by a flight state. */
+uint32_t cansat_state_actions(cansat_state_t state);

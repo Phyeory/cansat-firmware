@@ -2,7 +2,7 @@
 
 ## Purpose and current status
 
-This document records the intended structure for the live CanSat firmware on the STM32G491. The current firmware is still a CubeMX-generated template: `firmware/Core/Src/main.c` initializes configured peripherals and has an empty loop. Sensor and actuator drivers, the flight state machine, radio protocol, and logging still need to be implemented.
+This document records the structure of the live CanSat firmware on the STM32G491. `firmware/Core/Src/main.c` initializes the HAL and peripherals, brings up the application, and runs the cooperative update loop. Sensor and actuator drivers, the flight state machine, telemetry, radio, and SD logging live under `firmware/App/` and `firmware/Drivers/CanSat/`, with host tests under `tests/`.
 
 The architecture separates **board startup/orchestration**, **hardware drivers**, **flight application logic**, and the **ground-station receiver**. The ground station is not firmware running on the CanSat.
 
@@ -28,6 +28,9 @@ firmware/
 │   ├── FlightStateMachine/          # Flight phases, transitions, decisions
 │   └── Telemetry/                   # Packet/schema encoding and decoding
 └── EWARM/                           # IAR project/startup/linker files
+
+tests/                               # Host C unit tests and Python analysis tests
+run_tests.sh                         # Runs all host checks (C, pytest, ARM syntax)
 
 ground-station/                      # Host-side receiver/decoder/viewer (new or separate repo)
 ```
@@ -60,7 +63,7 @@ Project-owned status APIs use the conventions documented in [FIRMWARE-STATUS-COD
 
 The state machine owns flight phases, transition rules, and decisions based on current measurements and status. For example, it may decide that an actuator should be enabled or that a telemetry event should be sent. It should not directly manipulate SPI/I²C/UART registers or contain sensor-driver code.
 
-`main.c` calls the state-machine update function with the latest data and time/status. The state machine returns decisions or action requests. The orchestrator then calls the relevant actuator, logging, or communication interface. This makes the logic testable independently of the board.
+`main.c` calls the state-machine update function with the latest data and time/status. The state machine returns decisions or action requests. The orchestrator then calls the relevant actuator, logging, or communication interface. This makes the logic testable independently of the board. `cansat_state_actions()` maps `DESCENT` to parachute deployment and `LANDING` to fin deployment; `cansat_actuator_apply()` only acts after `cansat_app_arm()` and deployment is idempotent.
 
 ### Servo and other actuator drivers
 

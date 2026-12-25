@@ -183,3 +183,15 @@ int servo_set_speed(servo_t *dev, float speed)
   __HAL_TIM_SET_COMPARE(dev->tim, dev->channel, (uint32_t)(pulse + 0.5f));
   return 0;
 }
+
+int servo_get_pulse_us(servo_t *dev, uint16_t *pulse_us)
+{
+  if ((dev == NULL) || (pulse_us == NULL) || (dev->tim == NULL))
+  {
+    return -1;
+  }
+
+  uint32_t compare = __HAL_TIM_GET_COMPARE(dev->tim, dev->channel);
+  *pulse_us = (compare > 0xFFFFU) ? 0xFFFFU : (uint16_t)compare;
+  return 0;
+}

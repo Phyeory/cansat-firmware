@@ -5,26 +5,70 @@
 #include <stddef.h>
 #include <string.h>
 
-int cansat_log_init_failure(cansat_telemetry_queue_t *queue,
-                            cansat_sd_log_t *log,
-                            cansat_device_id_t device,
-                            uint8_t status)
+static int log_event(cansat_telemetry_queue_t *queue,
+                     cansat_sd_log_t *log,
+                     uint8_t type,
+                     cansat_device_id_t device,
+                     uint8_t status)
 {
   cansat_telemetry_event_t event;
   memset(&event, 0, sizeof(event));
   event.timestamp_ms = HAL_GetTick();
-  event.type = CANSAT_TELEMETRY_INIT_FAILURE;
+  event.type = type;
   event.device = (uint8_t)device;
   event.status = status;
 
-  int queue_result = cansat_telemetry_queue_push(queue, &event);
-  int sd_result = cansat_sd_log_append(log, &event);
+  int queue_result = (queue != NULL) ?
+      cansat_telemetry_queue_push(queue, &event) : -1;
+  int sd_result = (log != NULL) ?
+      cansat_sd_log_append(log, &event) : -1;
   if (sd_result == 0)
   {
     sd_result = cansat_sd_log_flush(log);
   }
 
   return (queue_result == 0) ? sd_result : queue_result;
+}
+
+int cansat_log_init_failure(cansat_telemetry_queue_t *queue,
+                            cansat_sd_log_t *log,
+                            cansat_device_id_t device,
+                            uint8_t status)
+{
+  return log_event(queue, log, CANSAT_TELEMETRY_INIT_FAILURE, device, status);
+}
+
+int cansat_log_runtime_failure(cansat_telemetry_queue_t *queue,
+                               cansat_sd_log_t *log,
+                               cansat_device_id_t device,
+                               uint8_t status)
+{
+  return log_event(queue, log, CANSAT_TELEMETRY_RUNTIME_FAILURE,
+                   device, status);
+}
+
+int cansat_log_sd_event(cansat_sd_log_t *log,
+                        uint8_t type,
+                        cansat_device_id_t device,
+                        uint8_t status)
+{
+  if (log == NULL)
+  {
+    return -1;
+  }
+
+  cansat_telemetry_event_t event;
+  memset(&event, 0, sizeof(event));
+  event.timestamp_ms = HAL_GetTick();
+  event.type = type;
+  event.device = (uint8_t)device;
+  event.status = status;
+
+  if (cansat_sd_log_append(log, &event) != 0)
+  {
+    return -1;
+  }
+  return cansat_sd_log_flush(log);
 }
 
 void cansat_log_device_init_failures(const cansat_devices_status_t *status,

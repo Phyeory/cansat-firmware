@@ -2,18 +2,22 @@
 
 ## Firmware status
 
-The STM32G491 CubeMX project currently initializes peripherals only. It has no
-sensor drivers, acquisition loop, SD logging, or telemetry serialization. Thus
-there is no firmware-produced data file to validate against yet. Pin labels in
-the project indicate configured hardware only; they do not prove that a
-sensor is sampled or that a channel is emitted.
+The STM32G491 firmware now includes sensor drivers, the flight state machine,
+buffered raw-sector CSV logging, JSON telemetry serialization, radio/SD/servo
+drivers, and host tests under `tests/`. Captured logs still need to be
+produced on real hardware and validated; the analysis schema below is the
+shared contract used by the firmware serializer and the loader. The raw SD
+layout and readback command are documented in
+[STORAGE.md](STORAGE.md); hardware validation steps are in
+[HARDWARE-CHECKS.md](HARDWARE-CHECKS.md).
 
 ## Accepted inputs
 
 The offline loader accepts saved canonical CSV or JSON-lines records (`t_ms`
 plus canonical channel names). Unknown input fields are discarded rather than
-carried into analysis. No compact telemetry aliases are defined because the
-current firmware has no packet serializer.
+carried into analysis. Current firmware JSON uses the canonical field names
+below; update both the firmware serializer and loader maps if compact aliases
+are introduced.
 
 | Hardware/configuration | Canonical fields | Compact JSON keys |
 |---|---|---|
@@ -27,10 +31,9 @@ current firmware has no packet serializer.
 | GNSS | `lat`, `lon`, `gps_alt_m`, `sats` | same names |
 
 This schema follows configured hardware in `firmware/CansatMX.ioc` and
-`firmware/Core/Inc/main.h`; it is a proposed input contract, not an implemented
-firmware packet definition. Update both the firmware serializer and loader
-maps together when that definition is written and verified with a captured
-log. The selected list includes the BME688 gas-resistance sensor but no
+`firmware/Core/Inc/main.h` and is implemented by
+`cansat_telemetry_format.c` for both CSV and compact JSON. Update the firmware
+serializer and loader maps together whenever the schema changes. The selected list includes the BME688 gas-resistance sensor but no
 dedicated CO₂ sensor. A BME688 resistance response is not a VOC species
 concentration or CO₂ measurement; optional BSEC equivalents are algorithm
 outputs, while real CO₂ concentration requires a dedicated sensor.

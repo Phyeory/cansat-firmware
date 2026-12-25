@@ -70,3 +70,19 @@ int cansat_telemetry_enqueue_frame(cansat_tx_queue_t *queue,
 
   return cansat_tx_queue_push(queue, (const uint8_t *)json, (uint16_t)len);
 }
+
+int cansat_telemetry_enqueue_event(cansat_tx_queue_t *queue,
+                                   const cansat_telemetry_event_t *event)
+{
+  char json[CANSAT_TX_PACKET_SIZE + 1U];
+  uint16_t len = 0U;
+
+  if ((queue == NULL) || (event == NULL) ||
+      (cansat_telemetry_event_to_json(event, json,
+                                      (uint16_t)sizeof(json), &len) != 0))
+  {
+    return -1;
+  }
+
+  return cansat_tx_queue_push(queue, (const uint8_t *)json, len);
+}

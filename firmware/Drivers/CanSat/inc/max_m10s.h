@@ -5,6 +5,7 @@
 #define MAX_M10S_UART_BAUD 9600U
 #define MAX_M10S_RX_BUFFER_SIZE 512U
 #define MAX_M10S_LINE_SIZE 100U
+#define MAX_M10S_FIX_TIMEOUT_MS 2000U
 
 typedef struct
 {
@@ -29,4 +30,6 @@ typedef struct
 int max_m10s_init(max_m10s_t *dev, UART_HandleTypeDef *uart, GPIO_TypeDef *reset_port, uint16_t reset_pin);
 /* Poll returns 1 when updates were consumed, 0 when none are available, -1 on error. */
 int max_m10s_poll(max_m10s_t *dev);
+/* Return 1 when the receiver has a fix whose last update is no older than timeout_ms. */
+int max_m10s_is_fresh(const max_m10s_t *dev, uint32_t now_ms, uint32_t timeout_ms);
 void max_m10s_irq_handler(void);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cansat_config.h"
+#include "cansat_event_queue.h"
 #include "cansat_frame.h"
 
 #include <stdint.h>
@@ -29,3 +30,5 @@ uint16_t cansat_tx_queue_count(const cansat_tx_queue_t *queue);
 int cansat_telemetry_enqueue_frame(cansat_tx_queue_t *queue,
                                    const cansat_frame_t *frame,
                                    uint32_t seq);
+int cansat_telemetry_enqueue_event(cansat_tx_queue_t *queue,
+                                   const cansat_telemetry_event_t *event);

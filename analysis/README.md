@@ -42,4 +42,4 @@ python3 analysis/plot_flight.py SD_LOG.csv --out plots/
 ```
 
 Install packages with `python3 -m pip install -r requirements.txt` and run the
-synthetic algorithm tests with `python3 -m pytest analysis/test_kalman.py -q`.
+synthetic algorithm tests with `python3 -m pytest tests/test_kalman.py -q`.

@@ -153,6 +153,16 @@ int max_m10s_init(max_m10s_t *dev, UART_HandleTypeDef *uart, GPIO_TypeDef *reset
   return 0;
 }
 
+int max_m10s_is_fresh(const max_m10s_t *dev, uint32_t now_ms, uint32_t timeout_ms)
+{
+  if ((dev == NULL) || (dev->fix == 0U))
+  {
+    return 0;
+  }
+
+  return ((uint32_t)(now_ms - dev->last_update_ms) <= timeout_ms) ? 1 : 0;
+}
+
 int max_m10s_poll(max_m10s_t *dev)
 {
   if (dev == NULL)
@@ -187,6 +197,12 @@ int max_m10s_poll(max_m10s_t *dev)
         dev->line_len = 0U;
       }
     }
+  }
+
+  if (max_m10s_is_fresh(dev, HAL_GetTick(), MAX_M10S_FIX_TIMEOUT_MS) == 0)
+  {
+    dev->fix = 0U;
+    dev->sats = 0U;
   }
 
   if (dev->updated != 0U)

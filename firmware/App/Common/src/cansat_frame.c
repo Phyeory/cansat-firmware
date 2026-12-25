@@ -58,8 +58,10 @@ void cansat_frame_capture(cansat_frame_t *frame,
     }
   }
 
+  uint32_t now_ms = HAL_GetTick();
   (void)max_m10s_poll(&devices->gnss);
-  if (devices->gnss.fix != 0U)
+  if ((devices->gnss.fix != 0U) &&
+      (max_m10s_is_fresh(&devices->gnss, now_ms, MAX_M10S_FIX_TIMEOUT_MS) != 0U))
   {
     frame->lat_deg = devices->gnss.lat_deg;
     frame->lon_deg = devices->gnss.lon_deg;

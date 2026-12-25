@@ -23,7 +23,7 @@ def gnss_baro_dh(d: CanSatData) -> pd.DataFrame:
     has_pressure = any(name in d.df for name in ("pressure_hpa", "bme_pressure_hpa"))
     if not required.issubset(d.df.columns) or not has_pressure:
         raise ValueError("GNSS/barometer difference requires GNSS and pressure-derived altitude")
-    fix = d.df["gps_alt_m"].notna().to_numpy()
+    fix = np.array(d.df["gps_alt_m"].notna().to_numpy(), dtype=bool, copy=True)
     if "lat" in d.df:
         fix &= d.df["lat"].notna().to_numpy()
     if "lon" in d.df:

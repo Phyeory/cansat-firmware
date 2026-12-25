@@ -20,3 +20,4 @@ firmware/Drivers/CMSIS/NN/
 firmware/Drivers/CMSIS/RTOS/
 firmware/Drivers/CMSIS/RTOS2/
 firmware/Drivers/CMSIS/docs/
+tests/build/

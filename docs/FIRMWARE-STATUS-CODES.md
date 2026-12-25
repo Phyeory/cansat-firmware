@@ -49,7 +49,7 @@ else if (result == 1)
 
 ## Formatting functions
 
-`cansat_frame_to_csv()` and `cansat_frame_to_json()` follow the operation convention: they return `0` on success and `-1` on failure. The `written` output parameter receives the number of encoded bytes, excluding the terminating NUL. The CSV byte count includes its newline; the JSON byte count does not include a newline.
+`cansat_frame_to_csv()`, `cansat_frame_to_json()`, and `cansat_telemetry_event_to_json()` follow the operation convention: they return `0` on success and `-1` on failure. The `written` output parameter receives the number of encoded bytes, excluding the terminating NUL. The CSV byte count includes its newline; the JSON byte count does not include a newline.
 
 ```c
 uint16_t written = 0U;
@@ -58,6 +58,10 @@ if (cansat_frame_to_json(&frame, seq, output, sizeof(output), &written) != 0)
   /* Handle the formatting error. */
 }
 ```
+
+## Diagnostic events
+
+Init and runtime failures are queued as `cansat_telemetry_event_t` records with `type` `CANSAT_TELEMETRY_INIT_FAILURE` (1) or `CANSAT_TELEMETRY_RUNTIME_FAILURE` (2). `device` uses `cansat_device_id_t` (sensors 1–6, `SDCARD`, `RADIO`, `SERVO1`, `SERVO2`, `ACTUATOR`, `STATE_MACHINE`, `GROUND_CAL`, `CSV_LOG`, `TELEMETRY`); `status` holds the failed operation's return value and `detail` carries an operation-specific code. `cansat_telemetry_event_to_json()` emits `t_ms`, `type`, `device`, `status`, and `detail`.
 
 ## Values that are not status codes
 

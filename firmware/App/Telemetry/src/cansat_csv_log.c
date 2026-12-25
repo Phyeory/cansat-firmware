@@ -112,10 +112,5 @@ int cansat_log_frame_csv(cansat_csv_log_t *log,
     return -1;
   }
 
-  int result = cansat_csv_log_append_row(log, row, row_len);
-  if (result == 0)
-  {
-    result = cansat_csv_log_flush(log);
-  }
-  return result;
+  return cansat_csv_log_append_row(log, row, row_len);
 }

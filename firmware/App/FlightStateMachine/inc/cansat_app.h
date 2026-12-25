@@ -1,5 +1,6 @@
 #pragma once
 
+#include "cansat_actuator.h"
 #include "cansat_csv_log.h"
 #include "cansat_devices.h"
 #include "cansat_event_log.h"
@@ -19,9 +20,11 @@ typedef struct
   cansat_sd_log_t sd_log;
   cansat_csv_log_t csv_log;
   cansat_tx_queue_t tx_queue;
+  cansat_actuator_t actuator;
   cansat_ground_reference_t ground_reference;
   cansat_state_machine_t state_machine;
   cansat_frame_t flight_frame;
+  int init_result;
   uint32_t last_sample_ms;
   uint32_t last_telemetry_ms;
   uint32_t frame_seq;
@@ -35,4 +38,6 @@ int cansat_app_init(cansat_app_t *app,
                     SPI_HandleTypeDef *spi3,
                     UART_HandleTypeDef *usart1,
                     TIM_HandleTypeDef *tim2);
+int cansat_app_arm(cansat_app_t *app);
+int cansat_app_disarm(cansat_app_t *app);
 void cansat_app_update(cansat_app_t *app);

@@ -51,4 +51,5 @@ int servo_enable(servo_t *dev);
 int servo_disable(servo_t *dev);
 int servo_set_pulse_us(servo_t *dev, uint16_t pulse_us);
 int servo_set_angle(servo_t *dev, float angle_deg);
+int servo_get_pulse_us(servo_t *dev, uint16_t *pulse_us);
 int servo_set_speed(servo_t *dev, float speed);

@@ -16,5 +16,5 @@
 
 ## Storage and link
 
-- SD card: SPI3, raw block writes (512 bytes), CSV at LBA 4096.
-- Radio: SX127x LoRa, SPI2, 434.0 MHz, 250 kHz bandwidth, SF7, 4/5 coding rate, CRC on, sync word 0x12, 10 dBm, blocking TX. The ground station must use the same settings.
+- SD card: SPI3, buffered raw block writes (512 bytes), CSV stream starting at LBA 4096; see [STORAGE.md](STORAGE.md) for the raw-sector layout and readback tool.
+- Radio: SX127x LoRa, SPI2, 434.0 MHz, 250 kHz bandwidth, SF7, 4/5 coding rate, CRC on, sync word 0x12, 10 dBm, blocking TX. Register values are defined once in `radio.h` (`MODEM_CONFIG_1=0x82`, `MODEM_CONFIG_2=0x74`, `MODEM_CONFIG_3=0x04`) and checked by `radio_check_config()`. The ground station must use the same settings.

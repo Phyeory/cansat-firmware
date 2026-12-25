@@ -1221,7 +1221,13 @@
         <name>$PROJ_DIR$/../App/Common/src/cansat_frame.c</name>
       </file>
       <file>
+        <name>$PROJ_DIR$/../App/Common/src/cansat_hardware_checks.c</name>
+      </file>
+      <file>
         <name>$PROJ_DIR$/../App/FlightStateMachine/src/cansat_app.c</name>
+      </file>
+      <file>
+        <name>$PROJ_DIR$/../App/FlightStateMachine/src/cansat_actuator.c</name>
       </file>
       <file>
         <name>$PROJ_DIR$/../App/Telemetry/src/cansat_event_queue.c</name>

@@ -2,10 +2,81 @@
 #include "cansat_state.h"
 
 #include "cansat_init_failure.h"
+#include "cansat_telemetry_format.h"
 #include "stm32g4xx_hal.h"
 
 #include <stddef.h>
 #include <string.h>
+
+static void report_runtime_failure(cansat_app_t *app,
+                                   cansat_device_id_t device,
+                                   int result)
+{
+  if ((app == NULL) || (result == 0))
+  {
+    return;
+  }
+  (void)cansat_log_runtime_failure(&app->telemetry_queue,
+                                   &app->sd_log,
+                                   device,
+                                   (uint8_t)result);
+}
+
+static void report_sd_runtime_failure(cansat_app_t *app,
+                                      cansat_device_id_t device,
+                                      int result)
+{
+  if ((app == NULL) || (result == 0) || (app->init_status.sdcard != 0))
+  {
+    return;
+  }
+  (void)cansat_log_sd_event(&app->sd_log,
+                            CANSAT_TELEMETRY_RUNTIME_FAILURE,
+                            device,
+                            (uint8_t)result);
+}
+
+static void transmit_packet(cansat_app_t *app,
+                            const uint8_t *data,
+                            uint16_t len)
+{
+  if (radio_send(&app->devices.radio, data, len) != 0)
+  {
+    (void)cansat_log_sd_event(&app->sd_log,
+                              CANSAT_TELEMETRY_RUNTIME_FAILURE,
+                              CANSAT_DEVICE_RADIO,
+                              (uint8_t)-1);
+  }
+}
+
+static void service_radio(cansat_app_t *app)
+{
+  if ((app == NULL) || (app->init_status.radio != 0))
+  {
+    return;
+  }
+
+  cansat_telemetry_event_t event;
+  while (cansat_telemetry_queue_pop(&app->telemetry_queue, &event) == 0)
+  {
+    uint8_t payload[CANSAT_TX_PACKET_SIZE];
+    uint16_t len = 0U;
+    if (cansat_telemetry_event_to_json(&event, (char *)payload,
+                                       (uint16_t)sizeof(payload),
+                                       &len) != 0)
+    {
+      report_sd_runtime_failure(app, CANSAT_DEVICE_TELEMETRY, -1);
+      continue;
+    }
+    transmit_packet(app, payload, len);
+  }
+
+  cansat_tx_packet_t packet;
+  while (cansat_tx_queue_pop(&app->tx_queue, &packet) == 0)
+  {
+    transmit_packet(app, packet.data, packet.len);
+  }
+}
 
 int cansat_app_init(cansat_app_t *app,
                     I2C_HandleTypeDef *i2c1,
@@ -45,15 +116,91 @@ int cansat_app_init(cansat_app_t *app,
                                     &app->sd_log);
   }
 
-  (void)cansat_state_init(&app->state_machine, &app->ground_reference);
-  (void)cansat_calibrate_ground(&app->devices, &app->ground_reference);
-  (void)bme688_start(&app->devices.bme688);
-  (void)sht45_start(&app->devices.sht45);
+  if (cansat_actuator_init(&app->actuator,
+                           &app->devices.servo1,
+                           &app->devices.servo2) != 0)
+  {
+    init_result = -1;
+    (void)cansat_log_init_failure(&app->telemetry_queue,
+                                  &app->sd_log,
+                                  CANSAT_DEVICE_ACTUATOR,
+                                  (uint8_t)-1);
+  }
 
+  int calibrate_result = cansat_calibrate_ground(&app->devices,
+                                                  &app->ground_reference);
+  if (calibrate_result != 0)
+  {
+    init_result = -1;
+    (void)cansat_log_init_failure(&app->telemetry_queue,
+                                  &app->sd_log,
+                                  CANSAT_DEVICE_GROUND_CAL,
+                                  (uint8_t)calibrate_result);
+  }
+
+  int state_result = cansat_state_init(&app->state_machine,
+                                       &app->ground_reference);
+  if (state_result != 0)
+  {
+    init_result = -1;
+    (void)cansat_log_init_failure(&app->telemetry_queue,
+                                  &app->sd_log,
+                                  CANSAT_DEVICE_STATE_MACHINE,
+                                  (uint8_t)state_result);
+  }
+
+  int bme_result = bme688_start(&app->devices.bme688);
+  if (bme_result != 0)
+  {
+    init_result = -1;
+    (void)cansat_log_init_failure(&app->telemetry_queue,
+                                  &app->sd_log,
+                                  CANSAT_DEVICE_BME688,
+                                  (uint8_t)bme_result);
+  }
+
+  int sht_result = sht45_start(&app->devices.sht45);
+  if (sht_result != 0)
+  {
+    init_result = -1;
+    (void)cansat_log_init_failure(&app->telemetry_queue,
+                                  &app->sd_log,
+                                  CANSAT_DEVICE_SHT45,
+                                  (uint8_t)sht_result);
+  }
+
+  app->init_result = init_result;
   return init_result;
 }
 
-/** Need to change this entire logic to base on statemachine. */
+int cansat_app_arm(cansat_app_t *app)
+{
+  if ((app == NULL) || (app->init_result != 0))
+  {
+    return -1;
+  }
+  int result = cansat_actuator_arm(&app->actuator);
+  if (result != 0)
+  {
+    report_runtime_failure(app, CANSAT_DEVICE_ACTUATOR, result);
+  }
+  return result;
+}
+
+int cansat_app_disarm(cansat_app_t *app)
+{
+  if (app == NULL)
+  {
+    return -1;
+  }
+  int result = cansat_actuator_disarm(&app->actuator);
+  if (result != 0)
+  {
+    report_runtime_failure(app, CANSAT_DEVICE_ACTUATOR, result);
+  }
+  return result;
+}
+
 void cansat_app_update(cansat_app_t *app)
 {
   if (app == NULL)
@@ -65,59 +212,68 @@ void cansat_app_update(cansat_app_t *app)
 
   if ((now_ms - app->last_sample_ms) >= CANSAT_SAMPLE_PERIOD_MS)
   {
-    app->last_sample_ms = now_ms; /* set the last sample time to now (when the sample is taken)*/
+    app->last_sample_ms = now_ms;
 
-    /* Capture the latest frame from the devices. */
     cansat_frame_capture(&app->flight_frame, &app->devices, &app->state_machine);
     app->flight_frame.seq = app->frame_seq;
     app->frame_seq++;
 
-
-    (void)cansat_state_update(&app->state_machine,
-                  &app->flight_frame,
-                  &app->ground_reference); /*updates with the latest frame */
-
-    (void)cansat_log_frame_csv(&app->csv_log, &app->flight_frame); /** Log the frame to CSV (Storing)*/
-
-    if (app->state_machine.state == CANSAT_STATE_DESCENT || app->state_machine.state == CANSAT_STATE_LANDING)
+    int state_result = cansat_state_update(&app->state_machine,
+                                           &app->flight_frame,
+                                           &app->ground_reference);
+    if (state_result != 0)
     {
-    (void)bme688_start(&app->devices.bme688);
-    (void)sht45_start(&app->devices.sht45);
-    }
-    if (app->state_machine.state == CANSAT_STATE_LANDING)
-    {
-      (void)servo_set_angle(&app->devices.servo2,
-                SERVO_M0090_MAX_ANGLE_DEG); /* Move fins to maximum angle. */
-      (void)servo_enable(&app->devices.servo2);
-    }
-    if (app->state_machine.state == CANSAT_STATE_DESCENT)
-    {
-      (void)servo_set_angle(&app->devices.servo1,
-                SERVO_SG90_MAX_ANGLE_DEG); 
-
-      (void)servo_enable(&app->devices.servo1);
-      /* Move parachute servo to maximum angle. */
+      report_runtime_failure(app, CANSAT_DEVICE_STATE_MACHINE, state_result);
     }
 
+    uint32_t actions = cansat_state_actions(
+        cansat_state_get(&app->state_machine));
+    int actuator_result = cansat_actuator_apply(&app->actuator, actions);
+    if (actuator_result != 0)
+    {
+      report_runtime_failure(app, CANSAT_DEVICE_ACTUATOR, actuator_result);
+    }
+
+    if ((app->state_machine.state == CANSAT_STATE_DESCENT) ||
+        (app->state_machine.state == CANSAT_STATE_LANDING))
+    {
+      int bme_result = bme688_start(&app->devices.bme688);
+      if (bme_result != 0)
+      {
+        report_runtime_failure(app, CANSAT_DEVICE_BME688, bme_result);
+      }
+      int sht_result = sht45_start(&app->devices.sht45);
+      if (sht_result != 0)
+      {
+        report_runtime_failure(app, CANSAT_DEVICE_SHT45, sht_result);
+      }
+    }
+
+    int log_result = cansat_log_frame_csv(&app->csv_log,
+                                          &app->flight_frame);
+    if (log_result != 0)
+    {
+      report_runtime_failure(app, CANSAT_DEVICE_SDCARD, log_result);
+    }
   }
 
   if ((now_ms - app->last_telemetry_ms) >= CANSAT_TELEMETRY_PERIOD_MS)
   {
     app->last_telemetry_ms = now_ms;
     app->tx_seq++;
-    (void)cansat_telemetry_enqueue_frame(&app->tx_queue,
-                                         &app->flight_frame,
-                                         app->tx_seq);
-  }
-
-  cansat_tx_packet_t tx_packet;
-  while (cansat_tx_queue_pop(&app->tx_queue, &tx_packet) == 0)
-  {
-    if (app->init_status.radio == 0)
+    int tx_result = cansat_telemetry_enqueue_frame(&app->tx_queue,
+                                                   &app->flight_frame,
+                                                   app->tx_seq);
+    if (tx_result != 0)
     {
-      (void)radio_send(&app->devices.radio,
-                       tx_packet.data,
-                       tx_packet.len);
+      report_runtime_failure(app, CANSAT_DEVICE_TELEMETRY, tx_result);
+    }
+    int flush_result = cansat_csv_log_flush(&app->csv_log);
+    if (flush_result != 0)
+    {
+      report_runtime_failure(app, CANSAT_DEVICE_SDCARD, flush_result);
     }
   }
+
+  service_radio(app);
 }

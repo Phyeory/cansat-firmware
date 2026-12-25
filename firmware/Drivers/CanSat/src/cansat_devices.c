@@ -48,17 +48,17 @@ int cansat_devices_init(cansat_devices_t *devices,
                               SERVO2_EN_Pin);
   if (status->servo1 == 0)
   {
-    (void)servo_configure_positional(&devices->servo1,
-                                     SERVO_SG90_MIN_PULSE_US,
-                                     SERVO_SG90_MAX_PULSE_US,
-                                     SERVO_SG90_MAX_ANGLE_DEG);
+    status->servo1 = servo_configure_positional(&devices->servo1,
+                                                SERVO_SG90_MIN_PULSE_US,
+                                                SERVO_SG90_MAX_PULSE_US,
+                                                SERVO_SG90_MAX_ANGLE_DEG);
   }
   if (status->servo2 == 0)
   {
-    (void)servo_configure_positional(&devices->servo2,
-                                     SERVO_M0090_MIN_PULSE_US,
-                                     SERVO_M0090_MAX_PULSE_US,
-                                     SERVO_M0090_MAX_ANGLE_DEG);
+    status->servo2 = servo_configure_positional(&devices->servo2,
+                                                SERVO_M0090_MIN_PULSE_US,
+                                                SERVO_M0090_MAX_PULSE_US,
+                                                SERVO_M0090_MAX_ANGLE_DEG);
   }
 
   if ((status->bme688 != 0) || (status->bmp581 != 0) ||
