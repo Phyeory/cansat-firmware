@@ -158,6 +158,47 @@ static void json_fixed(strbuf_t *sb,
   sb_put_fixed(sb, value, decimals);
 }
 
+/* Trailing optional columns: always emit the separator, the value only when valid. */
+static void csv_opt_fixed(strbuf_t *sb, uint8_t valid, float value, uint8_t decimals)
+{
+  sb_putc(sb, ',');
+  if (valid != 0U)
+  {
+    sb_put_fixed(sb, value, decimals);
+  }
+}
+
+static void csv_opt_u32(strbuf_t *sb, uint8_t valid, uint32_t value)
+{
+  sb_putc(sb, ',');
+  if (valid != 0U)
+  {
+    sb_put_u32(sb, value);
+  }
+}
+
+static void csv_bsec(strbuf_t *sb, const cansat_bsec_output_t *bsec)
+{
+  uint16_t mask = bsec->valid_mask;
+
+  csv_opt_fixed(sb, (uint8_t)((mask & CANSAT_BSEC_VALID_IAQ) != 0U), bsec->iaq, 2U);
+  csv_opt_u32(sb, (uint8_t)((mask & CANSAT_BSEC_VALID_IAQ) != 0U), bsec->iaq_accuracy);
+  csv_opt_fixed(sb, (uint8_t)((mask & CANSAT_BSEC_VALID_STATIC_IAQ) != 0U), bsec->static_iaq, 2U);
+  csv_opt_fixed(sb, (uint8_t)((mask & CANSAT_BSEC_VALID_CO2) != 0U), bsec->co2_equivalent_ppm, 1U);
+  csv_opt_fixed(sb, (uint8_t)((mask & CANSAT_BSEC_VALID_VOC) != 0U), bsec->breath_voc_equivalent_ppm, 3U);
+  csv_opt_fixed(sb, (uint8_t)((mask & CANSAT_BSEC_VALID_GAS_PERCENTAGE) != 0U), bsec->gas_percentage, 1U);
+  csv_opt_fixed(sb, (uint8_t)((mask & CANSAT_BSEC_VALID_COMP_GAS) != 0U), bsec->compensated_gas_ohm, 1U);
+  csv_opt_u32(sb, (uint8_t)((mask & CANSAT_BSEC_VALID_STABILIZED) != 0U), bsec->stabilization_status);
+  csv_opt_u32(sb, (uint8_t)((mask & CANSAT_BSEC_VALID_RUN_IN) != 0U), bsec->run_in_status);
+#if CANSAT_CSV_HAS_GAS_CLASSES
+  for (uint8_t i = 0U; i < 4U; i++)
+  {
+    csv_opt_fixed(sb, (uint8_t)((mask & CANSAT_BSEC_VALID_GAS_ESTIMATE) != 0U), bsec->gas_estimate[i], 3U);
+  }
+  csv_opt_u32(sb, (uint8_t)((mask & CANSAT_BSEC_VALID_GAS_EST_ACC) != 0U), bsec->gas_estimate_accuracy);
+#endif
+}
+
 int cansat_frame_to_csv(const cansat_frame_t *frame,
                         char *out,
                         uint16_t out_size,
@@ -179,6 +220,7 @@ int cansat_frame_to_csv(const cansat_frame_t *frame,
   uint8_t mag_valid = ((frame->valid_mask & CANSAT_FRAME_MLX90395_VALID) != 0U);
   uint8_t sht_valid = ((frame->valid_mask & CANSAT_FRAME_SHT45_VALID) != 0U);
   uint8_t gnss_valid = ((frame->valid_mask & CANSAT_FRAME_GNSS_VALID) != 0U);
+  uint8_t bme_gas_valid = (uint8_t)(bme_valid & frame->bme688.gas_valid);
 
   csv_u32(&sb, &first, frame->t_ms);
   csv_u32(&sb, &first, frame->seq);
@@ -187,7 +229,7 @@ int cansat_frame_to_csv(const cansat_frame_t *frame,
   csv_fixed(&sb, &first, bme_valid, frame->bme688.temp_c, 2U);
   csv_fixed(&sb, &first, bme_valid, frame->bme688.pressure_hpa, 2U);
   csv_fixed(&sb, &first, bme_valid, frame->bme688.rh_pct, 2U);
-  csv_fixed(&sb, &first, bme_valid, frame->bme688.gas_resistance_ohm, 1U);
+  csv_fixed(&sb, &first, bme_gas_valid, frame->bme688.gas_resistance_ohm, 1U);
   csv_fixed(&sb, &first, sht_valid, frame->sht45.temp_c, 2U);
   csv_fixed(&sb, &first, sht_valid, frame->sht45.rh_pct, 2U);
   csv_fixed(&sb, &first, imu_valid, frame->imu.acc_x, 3U);
@@ -222,6 +264,9 @@ int cansat_frame_to_csv(const cansat_frame_t *frame,
   {
     sb_put_fixed(&sb, frame->mag.mag_z_uT, 2U);
   }
+  csv_opt_u32(&sb, bme_valid, frame->bme688.heater_step);
+  csv_opt_fixed(&sb, bme_valid, (float)frame->gas_heater_temp_c, 0U);
+  csv_bsec(&sb, &frame->bsec);
   sb_putc(&sb, '\n');
 
   if (sb.ok == 0U)
@@ -262,8 +307,11 @@ static int build_frame_json(const cansat_frame_t *frame,
     json_fixed(&sb, &first, "bme_temp_c", frame->bme688.temp_c, 2U);
     json_fixed(&sb, &first, "bme_pressure_hpa", frame->bme688.pressure_hpa, 2U);
     json_fixed(&sb, &first, "rh_pct", frame->bme688.rh_pct, 2U);
-    json_fixed(&sb, &first, "gas_resistance_ohm",
-               frame->bme688.gas_resistance_ohm, 1U);
+    if (frame->bme688.gas_valid != 0U)
+    {
+      json_fixed(&sb, &first, "gas_resistance_ohm",
+                 frame->bme688.gas_resistance_ohm, 1U);
+    }
   }
   if (sht_valid != 0U)
   {

@@ -23,10 +23,11 @@ are introduced.
 |---|---|---|
 | MCU clock / packet metadata | `t_ms`, `seq` | same names |
 | BMP581 | `temp_c`, `pressure_hpa` | same names |
-| BME688 | `bme_temp_c`, `bme_pressure_hpa`, `rh_pct`, `gas_resistance_ohm` | same names |
+| BME688 | `bme_temp_c`, `bme_pressure_hpa`, `rh_pct`, `gas_resistance_ohm` | same names; CSV logs carry them only in the row of a completed heater step, and `gas_resistance_ohm` is empty when that gas reading was invalid |
+| BME688 heater scan | `gas_heater_step`, `gas_heater_temp_c` | CSV only; profile step (0-9) and its heater temperature for the row's BME688 fields |
 | SHT45 | `sht_temp_c`, `sht_rh_pct` | same names; retained separately from BME688 environmental readings |
 | Optional calibrated chemical sensor | `co2_ppm`, `voc_ppb` | same names; include only when firmware records measured concentrations from suitable sensors |
-| Optional Bosch BSEC algorithm | `bsec_iaq`, `bsec_static_iaq`, `bsec_bvoc_equivalent_ppm`, `bsec_co2_equivalent_ppm` | same names; mark as algorithm estimates/equivalents, not direct concentrations |
+| Bosch BSEC algorithm | `bsec_iaq`, `bsec_iaq_accuracy`, `bsec_static_iaq`, `bsec_co2_equivalent_ppm`, `bsec_bvoc_equivalent_ppm`, `bsec_gas_percentage`, `bsec_comp_gas_ohm`, `bsec_stabilized`, `bsec_run_in`; with the gas-scan solution also `bsec_gas_estimate_1`…`_4`, `bsec_gas_estimate_accuracy` | CSV only, in the row where BSEC produced them; algorithm estimates/equivalents, not direct concentrations. Filled only when the Bosch BSEC library is installed on the firmware; `bsec_gas_estimate_*` are gas-class probabilities from the gas-scan solution |
 | LSM6DSV | `acc_x/y/z`, `gyr_x/y/z` | same names |
 | GNSS | `lat`, `lon`, `gps_alt_m`, `sats` | same names |
 

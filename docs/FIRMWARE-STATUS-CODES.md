@@ -30,7 +30,7 @@ Read and poll APIs can report that the call succeeded but no new measurement is 
 | `0` | No new sample/update is ready. |
 | `-1` | The read or poll failed. |
 
-Some synchronous sensor reads, such as BMP581, LSM6DSV, and SHT45, return `1` when a sample is read and `-1` on failure; they do not currently have a separate not-ready result. BME688 and MLX90395 can return `0` when no sample is ready. `max_m10s_poll()` returns `1` when it consumes an update and `0` when there is none.
+Some synchronous sensor reads, such as BMP581, LSM6DSV, and SHT45, return `1` when a sample is read and `-1` on failure; they do not currently have a separate not-ready result. `bme688_read()` and `mlx90395_read()` can return `0` when no sample is ready; neither blocks. `max_m10s_poll()` returns `1` when it consumes an update and `0` when there is none.
 
 Check these results explicitly so a pending sample is not treated as an error:
 
@@ -58,6 +58,27 @@ if (cansat_frame_to_json(&frame, seq, output, sizeof(output), &written) != 0)
   /* Handle the formatting error. */
 }
 ```
+
+## Gas pipeline (`cansat_gas.h`)
+
+The pipeline sits between the BME688 driver and the frame. Its reads never block.
+
+| Function | Return |
+|---|---|
+| `cansat_gas_init()`, `cansat_gas_set_active()` | `0` on success, `-1` on failure (a sensor that cannot be configured) |
+| `cansat_gas_take_sample()` | `1` when a heater-step reading was copied, `0` when none is queued |
+| `cansat_gas_take_output()` | `1` when BSEC outputs were copied, `0` when there are none |
+| `cansat_gas_take_error()` | `0` when nothing failed, otherwise a `CANSAT_GAS_ERROR_*` code, which is then cleared |
+| `bme688_read_scan()` | number of readings copied (up to the maximum given), `0` when none are ready, `-1` on failure |
+
+| Code | Meaning |
+|---:|---|
+| `CANSAT_GAS_ERROR_READ` (`0x01`) | Reading the sensor failed. |
+| `CANSAT_GAS_ERROR_BSEC` (`0x02`) | A Bosch BSEC call failed; the heater profile runs instead. |
+
+A failing sensor read is reported at most once per second. `cansat_app.c`
+passes each code on as the `status` of a `CANSAT_DEVICE_BME688` runtime
+failure event.
 
 ## Diagnostic events
 

@@ -65,6 +65,36 @@ The state machine owns flight phases, transition rules, and decisions based on c
 
 `main.c` calls the state-machine update function with the latest data and time/status. The state machine returns decisions or action requests. The orchestrator then calls the relevant actuator, logging, or communication interface. This makes the logic testable independently of the board. `cansat_state_actions()` maps `DESCENT` to parachute deployment and `LANDING` to fin deployment; `cansat_actuator_apply()` only acts after `cansat_app_arm()` and deployment is idempotent.
 
+Both transitions are confirmed over many samples so that noise and vibration cannot cause them. The thresholds live in `cansat_state.c` (`CANSAT_STATE_ACC_WINDOW`, `CANSAT_STATE_ACC_MISSES`, `apogee_confirm_samples`, `landing_confirm_samples`).
+
+| Transition | Test on each frame | Confirmation |
+|---|---|---|
+| `ASCENT` → `DESCENT` | is the accelerometer's y acceleration below 0.5 m/s²? A frame without an IMU sample counts as "no" | At least 17 of the last 20 frames must say "yes", and that must hold for 20 frames in a row |
+| `DESCENT` → `LANDING` | is the GNSS altitude below ground + 60 m? | 50 frames in a row must say "yes" |
+
+The accelerometer rule is a vote rather than "20 in a row" because one
+vibration spike or one skipped sample used to restart the count. With the
+vote, up to 3 bad frames in any 20 cost nothing; the second part (holding for
+2 s) keeps a signal that keeps crossing the threshold from counting as a
+sustained drop. On a clean signal the transition comes 3.9 s after the
+acceleration drops (it was 2.0 s). For GNSS a single "yes" in a row already
+rides out isolated bad fixes, and voting would fire noticeably earlier while
+still descending, so that rule is unchanged except that a frame with no fix
+now leaves the count as it is instead of restarting it.
+
+### Gas pipeline: `firmware/Drivers/CanSat/cansat_gas.c`
+
+The pipeline owns the BME688 heater and turns the sensor's readings into
+queued heater-step samples and optional BSEC outputs. `cansat_app.c` calls
+`cansat_gas_update()` from the main loop (it never blocks), starts it when
+the can leaves `ASCENT` and stops it when the state returns to `ASCENT`;
+`cansat_frame_capture()` takes at most one queued reading and any new BSEC
+output per frame. The Bosch BSEC library is an optional add-in detected with
+`__has_include`; when it is absent or fails, the pipeline runs Bosch's heater
+profile by itself, so the SD log always carries gas readings. See
+[SENSORS.md](SENSORS.md) for the three configurations and
+`third_party/bsec2/README.md` for the licence.
+
 ### Servo and other actuator drivers
 
 Servo PWM and enable-pin control belong in a CanSat driver module. The state machine determines **when/what action** is needed; the actuator driver performs the hardware operation. Confirm the actual servo model, safe pulse widths, and mechanical limits from the hardware design before enabling flight actuation.

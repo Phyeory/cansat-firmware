@@ -17,13 +17,13 @@ typedef enum
 } cansat_state_t;
 
 /* Transition thresholds calculated during initialization from the ground
- * calibration. Confirmation counts require consecutive matching samples to
- * avoid transitioning on sensor noise. */
+ * calibration. Confirmation counts need sustained matching samples to avoid
+ * transitioning on sensor noise. */
 typedef struct
 {
   float liftoff_altitude_m;            /* Altitude above ground reference that starts ASCENT. */
   float landing_altitude_m;            /* Altitude above ground reference that can trigger LANDING. */
-  uint32_t apogee_confirm_samples;     /* Consecutive samples below apogee threshold. */
+  uint32_t apogee_confirm_samples;     /* Frames in a row the apogee vote must be won (see apogee_test). */
   uint32_t landing_confirm_samples;     /* Consecutive samples below landing threshold. */
 } cansat_state_thresholds_t;
 
@@ -34,13 +34,24 @@ typedef enum
   CANSAT_ACTION_DEPLOY_FINS = (1U << 1)
 } cansat_action_t;
 
+/* Apogee vote. Every frame answers one question ("is acc_y below the limit?")
+ * and the last CANSAT_STATE_ACC_WINDOW answers are remembered. The vote is won
+ * while at most CANSAT_STATE_ACC_MISSES of them are "no", so a few vibration
+ * spikes or missing samples do not restart the count. */
+#define CANSAT_STATE_ACC_WINDOW 20U
+#define CANSAT_STATE_ACC_MISSES 3U
+#define CANSAT_STATE_ACC_WINDOW_MASK ((1UL << CANSAT_STATE_ACC_WINDOW) - 1UL)
+
 /* Persistent state-machine state and transition counters. */
 typedef struct cansat_state_machine
 {
   cansat_state_t state;                /* Current flight state. */
   cansat_state_thresholds_t thresholds; /* Thresholds configured during initialization. */
-  uint32_t apogee_confirm_count;       /* Consecutive samples below apogee threshold. */
+  uint32_t apogee_confirm_count;       /* Frames in a row the apogee vote has been won. */
   uint32_t landing_confirm_count;      /* Consecutive samples below landing threshold. */
+  uint32_t apogee_miss_history;        /* One bit per frame for the last CANSAT_STATE_ACC_WINDOW apogee answers; a set bit is a "no". */
+  uint32_t apogee_window_frames;       /* Answers remembered so far, up to CANSAT_STATE_ACC_WINDOW. */
+  uint32_t landing_invalid_count;      /* Frames in a row with no usable GNSS fix. */
 } cansat_state_machine_t;
 
 

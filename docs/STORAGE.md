@@ -15,17 +15,27 @@ All other sectors are left unwritten.
 ## Flight CSV stream (`LBA 4096+`)
 
 - The stream begins with the canonical header line
-  `t_ms,seq,temp_c,pressure_hpa,bme_temp_c,bme_pressure_hpa,rh_pct,gas_resistance_ohm,sht_temp_c,sht_rh_pct,acc_x,acc_y,acc_z,gyr_x,gyr_y,gyr_z,lat,lon,gps_alt_m,sats,mag_x,mag_y,mag_z\n`.
+  `t_ms,seq,temp_c,pressure_hpa,bme_temp_c,bme_pressure_hpa,rh_pct,gas_resistance_ohm,sht_temp_c,sht_rh_pct,acc_x,acc_y,acc_z,gyr_x,gyr_y,gyr_z,lat,lon,gps_alt_m,sats,mag_x,mag_y,mag_z,gas_heater_step,gas_heater_temp_c,bsec_iaq,bsec_iaq_accuracy,bsec_static_iaq,bsec_co2_equivalent_ppm,bsec_bvoc_equivalent_ppm,bsec_gas_percentage,bsec_comp_gas_ohm,bsec_stabilized,bsec_run_in\n`
+  (374 bytes). A firmware built with the BSEC gas-scan solution appends five
+  more columns: `bsec_gas_estimate_1` … `bsec_gas_estimate_4`,
+  `bsec_gas_estimate_accuracy`. The header is defined once in
+  `CANSAT_CSV_HEADER` (`cansat_telemetry_format.h`).
 - Each 100 ms flight frame appends one newline-terminated CSV row with the
-  same 23 columns. Invalid channels are written as empty fields rather than
-  fabricated values.
+  same columns. Invalid channels are written as empty fields rather than
+  fabricated values. The first 23 columns are unchanged, so logs written by
+  older firmware still load.
+- The BME688 fields (`bme_temp_c` … `gas_heater_temp_c`) are filled only in
+  the row of a completed heater step, at most one step per row; the BSEC
+  columns only in the rows where BSEC produced values.
 - Rows are buffered in RAM. A sector is written only when the next row would
   not fit in the remaining 512 bytes, or on an explicit
   `cansat_csv_log_flush()` call (the application also flushes once per
   telemetry period, nominally 1 s). A row is never split across sectors.
-- The first sector starts with the header. Any unused tail of a flushed
-  sector is padded with `\n` (`0x0A`); sectors never written by the logger
-  remain erased (`0xFF`) or zero-filled, depending on the card.
+- The first sector starts with the header. The header is 374 bytes, so it is
+  written out on its own and the first row goes into the next sector. Any
+  unused tail of a flushed sector is padded with `\n` (`0x0A`); sectors never
+  written by the logger remain erased (`0xFF`) or zero-filled, depending on
+  the card.
 
 ## Readback
 

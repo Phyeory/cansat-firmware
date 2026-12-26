@@ -23,8 +23,12 @@ def estimate(d: CanSatData) -> pd.DataFrame:
     out = pd.DataFrame({"t": d.t})
     for channel in (
         "gas_resistance_ohm", "co2_ppm", "voc_ppb", "bsec_iaq",
-        "bsec_static_iaq", "bsec_bvoc_equivalent_ppm",
-        "bsec_co2_equivalent_ppm",
+        "bsec_iaq_accuracy", "bsec_static_iaq", "bsec_co2_equivalent_ppm",
+        "bsec_bvoc_equivalent_ppm", "bsec_gas_percentage",
+        "bsec_comp_gas_ohm", "bsec_stabilized",
+        "bsec_run_in", "bsec_gas_estimate_1", "bsec_gas_estimate_2",
+        "bsec_gas_estimate_3", "bsec_gas_estimate_4",
+        "bsec_gas_estimate_accuracy",
     ):
         if channel in d.df.columns and d.df[channel].notna().any():
             out[channel] = d.df[channel].to_numpy(dtype=float)

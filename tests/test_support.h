@@ -9,6 +9,11 @@
 
 #define FAKE_SD_SECTORS 8192U
 
+/* Test double for the Bosch BSEC library; see fake_bsec.c. */
+#if CANSAT_BSEC_AVAILABLE
+#include "fake_bsec.h"
+#endif
+
 typedef struct
 {
   uint32_t tick;
@@ -35,6 +40,26 @@ typedef struct
   int bme_result;
   uint8_t bme_zero_reads;
   bme688_data_t bme;
+  /* Heater scan (bme688_start_scan / bme688_read_scan): what was programmed
+   * and how many readings are waiting. */
+  int bme_config_result;
+  int bme_scan_start_result;
+  int bme_scan_result;         /* -1 makes bme688_read_scan fail. */
+  uint8_t bme_scan_ready;      /* readings bme688_read_scan hands out. */
+  bme688_data_t bme_scan;      /* the reading handed out. */
+  uint8_t bme_scan_step;       /* heater step of the first reading handed out. */
+  uint8_t bme_scan_count;      /* readings handed out since the reset. */
+  uint8_t bme_scan_start_calls;
+  uint8_t bme_configure_calls;
+  uint8_t bme_sleep_calls;
+  uint8_t bme_scan_os_temp;
+  uint8_t bme_scan_os_pres;
+  uint8_t bme_scan_os_hum;
+  uint8_t bme_scan_steps;
+  uint16_t bme_scan_temp_c[BME688_HEATER_STEPS];
+  uint16_t bme_scan_repeats[BME688_HEATER_STEPS];
+  uint16_t bme_heater_temp_c;  /* last bme688_set_heater_step() */
+  uint16_t bme_heater_dur_ms;
   int lsm_result;
   lsm6dsv_data_t lsm;
   int mlx_result;

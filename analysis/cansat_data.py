@@ -13,11 +13,18 @@ MEASURED_COLUMNS = (
     "gyr_x", "gyr_y", "gyr_z", "lat", "lon", "gps_alt_m",
 )
 OPTIONAL_CHEMICAL_MEASUREMENTS = ("co2_ppm", "voc_ppb")
+# Bosch BSEC outputs: algorithm estimates and equivalents, not direct gas concentrations.
 ALGORITHM_COLUMNS = (
-    "bsec_iaq", "bsec_static_iaq", "bsec_bvoc_equivalent_ppm",
-    "bsec_co2_equivalent_ppm",
+    "bsec_iaq", "bsec_iaq_accuracy", "bsec_static_iaq", "bsec_co2_equivalent_ppm",
+    "bsec_bvoc_equivalent_ppm", "bsec_gas_percentage", "bsec_comp_gas_ohm",
+    "bsec_stabilized", "bsec_run_in",
+    # Present only in logs from the firmware built with the gas-scan solution.
+    "bsec_gas_estimate_1", "bsec_gas_estimate_2", "bsec_gas_estimate_3",
+    "bsec_gas_estimate_4", "bsec_gas_estimate_accuracy",
 )
-METADATA_COLUMNS = ("seq", "sats")
+# Which heater step of the BME688 gas scan produced a row's BME688 fields.
+GAS_SCAN_COLUMNS = ("gas_heater_step", "gas_heater_temp_c")
+METADATA_COLUMNS = ("seq", "sats", *GAS_SCAN_COLUMNS)
 SUPPORTED_COLUMNS = ("t_ms", *METADATA_COLUMNS, *MEASURED_COLUMNS,
                      *OPTIONAL_CHEMICAL_MEASUREMENTS, *ALGORITHM_COLUMNS)
 

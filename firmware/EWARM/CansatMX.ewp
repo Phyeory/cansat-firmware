@@ -1185,6 +1185,9 @@
         <name>$PROJ_DIR$/../Drivers/CanSat/src/bme688.c</name>
       </file>
       <file>
+        <name>$PROJ_DIR$/../Drivers/CanSat/src/cansat_gas.c</name>
+      </file>
+      <file>
         <name>$PROJ_DIR$/../Drivers/CanSat/src/lsm6dsv.c</name>
       </file>
       <file>

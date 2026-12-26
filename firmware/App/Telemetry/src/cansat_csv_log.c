@@ -5,10 +5,10 @@
 #include <stddef.h>
 #include <string.h>
 
-static const char csv_header[] =
-    "t_ms,seq,temp_c,pressure_hpa,bme_temp_c,bme_pressure_hpa,rh_pct,"
-    "gas_resistance_ohm,sht_temp_c,sht_rh_pct,acc_x,acc_y,acc_z,gyr_x,"
-    "gyr_y,gyr_z,lat,lon,gps_alt_m,sats,mag_x,mag_y,mag_z\n";
+/* Column order must match cansat_frame_to_csv(). */
+static const char csv_header[] = CANSAT_CSV_HEADER;
+/* The header has to fit in one sector on its own; fail the build, not the flight. */
+typedef char cansat_csv_header_fits_one_sector[(sizeof(csv_header) <= CANSAT_SD_BLOCK_SIZE) ? 1 : -1];
 
 void cansat_csv_log_init(cansat_csv_log_t *log, sdcard_t *sd, uint8_t sd_ready)
 {

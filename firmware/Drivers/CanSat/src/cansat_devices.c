@@ -21,6 +21,10 @@ int cansat_devices_init(cansat_devices_t *devices,
   }
 
   status->bme688 = bme688_init(&devices->bme688, spi1, BME_nCS_GPIO_Port, BME_nCS_Pin);
+  if (status->bme688 == 0)
+  {
+    status->bme688 = cansat_gas_init(&devices->gas, &devices->bme688);
+  }
   status->bmp581 = bmp581_init(&devices->bmp581, spi1, BMP_nCS_GPIO_Port, BMP_nCS_Pin);
   status->lsm6dsv = lsm6dsv_init(&devices->lsm6dsv, spi1, LSM_nCS_GPIO_Port, LSM_nCS_Pin);
   status->mlx90395 = mlx90395_init(&devices->mlx90395, spi1, MMC_nCS_GPIO_Port, MMC_nCS_Pin);

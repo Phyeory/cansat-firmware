@@ -2,6 +2,7 @@
 
 #include "bmp581.h"
 #include "bme688.h"
+#include "cansat_gas.h"
 #include "lsm6dsv.h"
 #include "max_m10s.h"
 #include "mlx90395.h"
@@ -14,6 +15,7 @@ typedef struct
 {
   bmp581_t bmp581;
   bme688_t bme688;
+  cansat_gas_t gas; /* Gas sampling pipeline driving bme688. */
   lsm6dsv_t lsm6dsv;
   mlx90395_t mlx90395;
   sht45_t sht45;

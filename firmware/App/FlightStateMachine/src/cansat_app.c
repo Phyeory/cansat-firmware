@@ -210,6 +210,9 @@ void cansat_app_update(cansat_app_t *app)
 
   uint32_t now_ms = HAL_GetTick();
 
+  /* Drain gas readings between frame ticks so no heater step is missed. */
+  cansat_gas_update(&app->devices.gas, now_ms);
+
   if ((now_ms - app->last_sample_ms) >= CANSAT_SAMPLE_PERIOD_MS)
   {
     app->last_sample_ms = now_ms;
@@ -234,14 +237,26 @@ void cansat_app_update(cansat_app_t *app)
       report_runtime_failure(app, CANSAT_DEVICE_ACTUATOR, actuator_result);
     }
 
+#if CANSAT_GAS_ALWAYS_ON != 0
+    uint8_t gas_wanted = 1U;
+#else
+    uint8_t gas_wanted =
+        (app->state_machine.state != CANSAT_STATE_ASCENT) ? 1U : 0U;
+#endif
+    int gas_result = cansat_gas_set_active(&app->devices.gas, gas_wanted);
+    if (gas_result != 0)
+    {
+      report_runtime_failure(app, CANSAT_DEVICE_BME688, gas_result);
+    }
+    uint8_t gas_error = cansat_gas_take_error(&app->devices.gas);
+    if (gas_error != 0U)
+    {
+      report_runtime_failure(app, CANSAT_DEVICE_BME688, (int)gas_error);
+    }
+
     if ((app->state_machine.state == CANSAT_STATE_DESCENT) ||
         (app->state_machine.state == CANSAT_STATE_LANDING))
     {
-      int bme_result = bme688_start(&app->devices.bme688);
-      if (bme_result != 0)
-      {
-        report_runtime_failure(app, CANSAT_DEVICE_BME688, bme_result);
-      }
       int sht_result = sht45_start(&app->devices.sht45);
       if (sht_result != 0)
       {

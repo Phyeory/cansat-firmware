@@ -34,20 +34,11 @@ void cansat_frame_capture(cansat_frame_t *frame,
 
   if (state->state != CANSAT_STATE_ASCENT)
   {
-
     bmp581_data_t bmp;
     if (bmp581_read(&devices->bmp581, &bmp) == 1)
     {
       frame->bmp581 = bmp;
       frame->valid_mask |= (uint8_t)CANSAT_FRAME_BMP581_VALID;
-    }
-
-
-    bme688_data_t bme;
-    if (bme688_read(&devices->bme688, &bme) == 1)
-    {
-      frame->bme688 = bme;
-      frame->valid_mask |= (uint8_t)CANSAT_FRAME_BME688_VALID;
     }
 
     sht45_data_t sht;
@@ -56,6 +47,19 @@ void cansat_frame_capture(cansat_frame_t *frame,
       frame->sht45 = sht;
       frame->valid_mask |= (uint8_t)CANSAT_FRAME_SHT45_VALID;
     }
+  }
+
+  /* One gas heater step per row at most; the rest stay queued for later rows. */
+  cansat_gas_sample_t gas;
+  if (cansat_gas_take_sample(&devices->gas, &gas) == 1U)
+  {
+    frame->bme688 = gas.sample;
+    frame->gas_heater_temp_c = gas.heater_temp_c;
+    frame->valid_mask |= (uint8_t)CANSAT_FRAME_BME688_VALID;
+  }
+  if (cansat_gas_take_output(&devices->gas, &frame->bsec) == 1U)
+  {
+    frame->valid_mask |= (uint8_t)CANSAT_FRAME_BSEC_VALID;
   }
 
   uint32_t now_ms = HAL_GetTick();

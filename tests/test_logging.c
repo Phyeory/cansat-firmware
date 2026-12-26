@@ -26,6 +26,9 @@ static cansat_frame_t sample_frame(uint32_t index)
   frame.bme688.pressure_hpa = 1012.25f;
   frame.bme688.rh_pct = 45.0f;
   frame.bme688.gas_resistance_ohm = 80000.0f;
+  frame.bme688.gas_valid = 1U;
+  frame.bme688.heater_step = 4U;
+  frame.gas_heater_temp_c = 200U;
   frame.sht45.temp_c = 20.75f;
   frame.sht45.rh_pct = 46.25f;
   frame.imu.acc_x = 1.5f;
@@ -121,7 +124,8 @@ int test_csv_log_recovery_layout(void)
   {
     cansat_frame_t frame = sample_frame(i);
     TEST_ASSERT(cansat_log_frame_csv(&log, &frame) == 0);
-    TEST_ASSERT(fake_sd_write_count < (uint32_t)(i + 1U));
+    /* Rows are buffered: at most one sector is written per row. */
+    TEST_ASSERT(fake_sd_write_count <= (uint32_t)(i + 1U));
     TEST_ASSERT(cansat_frame_to_csv(&frame, expected[i],
                                     (uint16_t)sizeof(expected[i]),
                                     &expected_len[i]) == 0);
@@ -147,7 +151,8 @@ int test_csv_log_recovery_layout(void)
 
   char *line = strtok(stream, "\n");
   TEST_ASSERT(line != NULL);
-  TEST_ASSERT(strncmp(line, "t_ms,seq,", 9U) == 0);
+  TEST_ASSERT(strlen(line) == sizeof(CANSAT_CSV_HEADER) - 2U);
+  TEST_ASSERT(strncmp(line, CANSAT_CSV_HEADER, sizeof(CANSAT_CSV_HEADER) - 2U) == 0);
   for (uint32_t i = 0U; i < FRAME_COUNT; i++)
   {
     line = strtok(NULL, "\n");
@@ -227,6 +232,11 @@ int test_csv_log_error_paths(void)
   TEST_ASSERT(cansat_log_frame_csv(&log, &frame) == -1);
   cansat_csv_log_init(&log, &sd, 1U);
   TEST_ASSERT(cansat_log_frame_csv(&log, &frame) == 0);
-  TEST_ASSERT(fake_sd_write_count == 0U);
+  /* The header takes most of the first sector, so that sector is written at
+   * once and the row waits in the next one. */
+  TEST_ASSERT(fake_sd_write_count == 1U);
+  TEST_ASSERT(log.header_written == 1U);
+  TEST_ASSERT(fake_sd_memory[CANSAT_SD_CSV_START_LBA][0] == 't');
+  TEST_ASSERT(fake_sd_memory[CANSAT_SD_CSV_START_LBA][511] == '\n');
   return 0;
 }

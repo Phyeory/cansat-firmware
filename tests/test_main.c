@@ -12,7 +12,16 @@ typedef struct
 static const test_case_t tests[] = {
     {"state_init_and_transitions", test_state_init_and_transitions},
     {"state_error_paths", test_state_error_paths},
+    {"state_apogee_vote_tolerates_spikes", test_state_apogee_vote_tolerates_spikes},
+    {"state_apogee_needs_sustained_drop", test_state_apogee_needs_sustained_drop},
+    {"state_landing_holds_through_fix_dropouts", test_state_landing_holds_through_fix_dropouts},
+#if CANSAT_BSEC_AVAILABLE
+    {"gas_bsec_air_quality", test_gas_bsec_air_quality},
+    {"gas_bsec_falls_back_to_scan", test_gas_bsec_falls_back_to_scan},
+#endif
+    {"gas_scan_profile", test_gas_scan_profile},
     {"serializer_csv", test_serializer_csv},
+    {"serializer_gas_columns", test_serializer_gas_columns},
     {"serializer_json", test_serializer_json},
     {"serializer_errors", test_serializer_errors},
     {"tx_queue", test_tx_queue},
@@ -31,6 +40,7 @@ static const test_case_t tests[] = {
     {"actuator_safe_arming", test_actuator_safe_arming},
     {"app_init_and_diagnostics", test_app_init_and_diagnostics},
     {"app_actions_and_runtime_failures", test_app_actions_and_runtime_failures},
+    {"app_gas_sampling_follows_state", test_app_gas_sampling_follows_state},
 };
 
 int main(void)
@@ -42,6 +52,9 @@ int main(void)
   {
     fake_hal_reset();
     fake_devices_reset();
+#if CANSAT_BSEC_AVAILABLE
+    fake_bsec_reset();
+#endif
     int result = tests[i].function();
     if (result == 0)
     {

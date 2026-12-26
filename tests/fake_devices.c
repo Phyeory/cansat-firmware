@@ -25,6 +25,8 @@ void fake_devices_reset(void)
   fake_sensors.bme.pressure_hpa = 1013.0f;
   fake_sensors.bme.rh_pct = 45.0f;
   fake_sensors.bme.gas_resistance_ohm = 80000.0f;
+  fake_sensors.bme.gas_valid = 1U;
+  fake_sensors.bme.heat_stable = 1U;
   fake_sensors.lsm_result = 1;
   fake_sensors.lsm.acc_z = 9.81f;
   fake_sensors.mlx_result = 1;
@@ -95,6 +97,87 @@ int bme688_read(bme688_t *dev, bme688_data_t *data)
   }
   *data = fake_sensors.bme;
   return 1;
+}
+
+int bme688_configure(bme688_t *dev, uint8_t os_temp, uint8_t os_pres, uint8_t os_hum)
+{
+  (void)dev;
+  fake_sensors.bme_configure_calls++;
+  fake_sensors.bme_scan_os_temp = os_temp;
+  fake_sensors.bme_scan_os_pres = os_pres;
+  fake_sensors.bme_scan_os_hum = os_hum;
+  return fake_sensors.bme_config_result;
+}
+
+int bme688_set_heater_step(bme688_t *dev, uint16_t temp_c, uint16_t dur_ms)
+{
+  (void)dev;
+  fake_sensors.bme_heater_temp_c = temp_c;
+  fake_sensors.bme_heater_dur_ms = dur_ms;
+  return 0;
+}
+
+/* Measurement time plus heater time, as the real driver computes it. */
+uint32_t bme688_forced_duration_ms(bme688_t *dev, uint16_t heater_dur_ms)
+{
+  (void)dev;
+  return 43U + (uint32_t)heater_dur_ms;
+}
+
+int bme688_start_scan(bme688_t *dev,
+                      uint8_t os_temp,
+                      uint8_t os_pres,
+                      uint8_t os_hum,
+                      const uint16_t *temp_c,
+                      const uint16_t *repeats,
+                      uint8_t steps)
+{
+  (void)dev;
+  fake_sensors.bme_scan_start_calls++;
+  if ((fake_sensors.bme_scan_start_result != 0) || (temp_c == NULL) ||
+      (repeats == NULL) || (steps == 0U) || (steps > BME688_HEATER_STEPS))
+  {
+    return -1;
+  }
+  fake_sensors.bme_scan_os_temp = os_temp;
+  fake_sensors.bme_scan_os_pres = os_pres;
+  fake_sensors.bme_scan_os_hum = os_hum;
+  fake_sensors.bme_scan_steps = steps;
+  for (uint8_t i = 0U; i < steps; i++)
+  {
+    fake_sensors.bme_scan_temp_c[i] = temp_c[i];
+    fake_sensors.bme_scan_repeats[i] = repeats[i];
+  }
+  return 0;
+}
+
+int bme688_read_scan(bme688_t *dev, bme688_data_t *data, uint8_t max_samples)
+{
+  uint8_t count;
+
+  (void)dev;
+  if ((data == NULL) || (max_samples == 0U) || (fake_sensors.bme_scan_result < 0))
+  {
+    return -1;
+  }
+  count = (fake_sensors.bme_scan_ready < max_samples) ? fake_sensors.bme_scan_ready : max_samples;
+  for (uint8_t i = 0U; i < count; i++)
+  {
+    data[i] = fake_sensors.bme_scan;
+    /* Each waiting reading belongs to the next heater step. */
+    data[i].heater_step = (uint8_t)(fake_sensors.bme_scan_step + i);
+  }
+  fake_sensors.bme_scan_ready = (uint8_t)(fake_sensors.bme_scan_ready - count);
+  fake_sensors.bme_scan_count = (uint8_t)(fake_sensors.bme_scan_count + count);
+  fake_sensors.bme_scan_step = (uint8_t)(fake_sensors.bme_scan_step + count);
+  return (int)count;
+}
+
+int bme688_sleep(bme688_t *dev)
+{
+  (void)dev;
+  fake_sensors.bme_sleep_calls++;
+  return 0;
 }
 
 int lsm6dsv_read(lsm6dsv_t *dev, lsm6dsv_data_t *data)
@@ -239,6 +322,10 @@ int cansat_devices_init(cansat_devices_t *devices,
     }
   }
 
+  if (status->bme688 == 0)
+  {
+    status->bme688 = cansat_gas_init(&devices->gas, &devices->bme688);
+  }
   if ((status->bme688 != 0) || (status->bmp581 != 0) ||
       (status->lsm6dsv != 0) || (status->mlx90395 != 0) ||
       (status->sht45 != 0) || (status->gnss != 0) ||

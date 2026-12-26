@@ -17,10 +17,11 @@ are ignored.
 |---|---|---|
 | MCU/log metadata | `t_ms`, `seq` | `t_ms` is required; sequence is not treated as a physical measurement |
 | BMP581 | `temp_c`, `pressure_hpa` | pressure is the source for calculated relative altitude |
-| BME688 | `bme_temp_c`, `bme_pressure_hpa`, `rh_pct`, `gas_resistance_ohm` | gas resistance is a sensor response, not a species-specific VOC concentration |
+| BME688 | `bme_temp_c`, `bme_pressure_hpa`, `rh_pct`, `gas_resistance_ohm` | gas resistance is a sensor response, not a species-specific VOC concentration; present only in rows holding a completed heater step, and empty when that gas reading was invalid |
+| BME688 heater scan | `gas_heater_step`, `gas_heater_temp_c` | which step of the heater profile produced the row's BME688 fields |
 | SHT45 | `sht_temp_c`, `sht_rh_pct` | separate temperature/RH measurements; preferred source for humidity-derived outputs when present |
 | Optional calibrated chemical sensor | `co2_ppm`, `voc_ppb` | accepted as measurements only when a physical sensor and firmware provide calibrated concentrations |
-| Optional BSEC algorithm | `bsec_iaq`, `bsec_static_iaq`, `bsec_bvoc_equivalent_ppm`, `bsec_co2_equivalent_ppm` | algorithm estimates/equivalents, not direct species concentrations |
+| Optional BSEC algorithm | `bsec_iaq`, `bsec_iaq_accuracy`, `bsec_static_iaq`, `bsec_co2_equivalent_ppm`, `bsec_bvoc_equivalent_ppm`, `bsec_gas_percentage`, `bsec_comp_gas_ohm`, `bsec_stabilized`, `bsec_run_in`; with the gas-scan solution also `bsec_gas_estimate_1`…`_4`, `bsec_gas_estimate_accuracy` | algorithm estimates/equivalents, not direct species concentrations; present only in rows where the Bosch BSEC library produced them and empty when it is not installed on the firmware |
 | LSM6DSV | `acc_x/y/z`, `gyr_x/y/z` | accelerometer and gyroscope measurements |
 | GNSS | `lat`, `lon`, `gps_alt_m`, `sats` | receiver outputs / fix metadata |
 
