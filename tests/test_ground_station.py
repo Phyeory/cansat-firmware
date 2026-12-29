@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import csv
+import curses
 import io
-import json
+import re
 import struct
 import sys
-import threading
 import time
-import urllib.error
-import urllib.request
 from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 
@@ -25,10 +23,12 @@ from ground_station import (  # noqa: E402
     GroundStation,
     RadioSettings,
     ReceivedPayload,
+    SerialTransport,
     SimulatedTransport,
-    StationServer,
     StreamDecoder,
+    TuiApp,
 )
+from ground_station.tui import Glyphs, Theme  # noqa: E402
 from ground_station import protocol  # noqa: E402
 from ground_station.protocol import (  # noqa: E402
     CMD_DEPLOY_FINS,
@@ -95,23 +95,45 @@ def wait_until(predicate, timeout: float = 2.0, interval: float = 0.01) -> None:
     raise AssertionError("condition was not met before timeout")
 
 
-def http_get(url: str):
-    with urllib.request.urlopen(url, timeout=2.0) as response:
-        return response.status, response.headers, response.read()
+class FakeTerminal:
+    """In-memory stand-in for the curses terminal used by the TUI."""
+
+    def __init__(self, cols: int = 120, rows: int = 36) -> None:
+        self.cols = cols
+        self.rows = rows
+        self.lines = [[" "] * cols for _ in range(rows)]
+
+    def size(self) -> tuple[int, int]:
+        return (self.rows, self.cols)
+
+    def erase(self) -> None:
+        self.lines = [[" "] * self.cols for _ in range(self.rows)]
+
+    def addstr(self, y: int, x: int, text: str, attr: int = 0) -> None:
+        if y < 0 or y >= self.rows or x >= self.cols:
+            return
+        for index, char in enumerate(text):
+            if x + index >= self.cols:
+                break
+            if y == self.rows - 1 and x + index == self.cols - 1:
+                break
+            self.lines[y][x + index] = char
+
+    def text(self) -> str:
+        return "\n".join("".join(row) for row in self.lines)
+
+    def refresh(self) -> None:
+        pass
 
 
-def http_post(url: str, payload) -> tuple[int, dict]:
-    request = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=3.0) as response:
-            return response.status, json.loads(response.read())
-    except urllib.error.HTTPError as exc:
-        return exc.code, json.loads(exc.read())
+def pump_until(app: TuiApp, predicate, timeout: float = 2.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        app.poll()
+        if predicate():
+            return
+        time.sleep(0.01)
+    raise AssertionError("condition was not met before timeout")
 
 
 class DummyTransport:
@@ -793,109 +815,278 @@ def test_station_csv_export(tmp_path):
         station.stop()
 
 
-def test_http_api_and_dashboard():
-    transport = SimulatedTransport(make_sim(telemetry_period_s=0.02))
-    station = GroundStation(transport, command_timeout=0.8)
+
+def test_serial_transport_auto_framing():
+    transport = SerialTransport("/dev/ttyFAKE")
+    assert "auto framing" in transport.description
+    assert transport.hex_framing is None
+    sent: list[bytes] = []
+
+    class FakeSerial:
+        def write(self, data: bytes) -> None:
+            sent.append(bytes(data))
+
+        def flush(self) -> None:
+            pass
+
+    transport._serial = FakeSerial()
+    transport.send(b"\x01\x02")
+    assert sent[-1] == b"\x01\x02"
+
+    decoder = StreamDecoder()
+    out = decoder.feed(GOLDEN_PING.hex().encode() + b"\n")
+    assert len(out) == 1 and decoder.hex_lines == 1
+    transport._decoder = decoder
+    transport.send(b"\x01\x02")
+    assert sent[-1] == b"0102\n"
+
+    raw = SerialTransport("/dev/ttyFAKE", hex_framing=False)
+    raw._serial = FakeSerial()
+    raw.send(b"\x03")
+    assert sent[-1] == b"\x03"
+
+
+def test_tui_renders_all_tabs_and_fallbacks():
+    transport = SimulatedTransport(make_sim())
+    station = GroundStation(transport, command_timeout=0.5, handshake_interval=0.15)
     station.start()
-    server = StationServer(station, "127.0.0.1", 0)
-    server.start()
-    base = server.url
     try:
-        wait_until(lambda: station.status()["link"]["telemetry_received"] >= 2)
+        wait_until(lambda: station.status()["link"]["telemetry_received"] >= 3)
+        wait_until(lambda: station.status()["handshake"]["state"] == "ok")
         station.handle_payload(b'{"t_ms":50,"type":2,"device":8,"status":1,"detail":4}')
+        app = TuiApp(station, unicode=True)
+        app.poll()
+        term = FakeTerminal(130, 40)
+        app.render(term)
+        text = term.text()
+        for expected in (
+            "CELESTIUM CANSAT",
+            "CONNECTED",
+            "1 Flight",
+            "5 Logs",
+            "Flight state",
+            "Remote control",
+            "Latest telemetry",
+            "Altitude vs time",
+            "GNSS altitude",
+            "Pressure",
+            "Temperature",
+            "Gas resistance",
+            "SHT45 T/RH",
+            "Acceleration",
+            "Magnetometer",
+            "Satellites",
+            "Heater",
+            "ARMED",
+            "PARACHUTE",
+            "FINS",
+            "GAS VALID",
+            "BMP",
+            "BSEC",
+        ):
+            assert expected in text, expected
+        assert re.search(r"Gas resistance \d", text)
+        assert "Terminal too small" not in text
 
-        status_code, headers, body = http_get(base)
-        assert status_code == 200
-        assert b"Celestium CanSat" in body
-        assert b"chartAltitude" in body
-        assert b"/static/app.js" in body
+        app.handle_key(ord("2"))
+        app.render(term)
+        text = term.text()
+        assert "Temperature vs altitude" in text
+        assert "Pressure vs time" in text
+        assert "Acceleration" in text
 
-        status_code, _, body = http_get(base + "static/app.js")
-        assert status_code == 200 and b"function init" in body
-        status_code, _, body = http_get(base + "static/style.css")
-        assert status_code == 200 and b".topbar" in body
-        with pytest.raises(urllib.error.HTTPError) as exc:
-            http_get(base + "static/../station.py")
-        assert exc.value.code == 404
+        app.handle_key(ord("3"))
+        app.render(term)
+        text = term.text()
+        assert "GNSS track" in text and "from start" in text and "N" in text
 
-        status_code, _, body = http_get(base + "api/status")
-        data = json.loads(body)
-        assert status_code == 200
-        assert data["link"]["state"] == "connected"
-        assert data["handshake"]["state"] == "ok"
-        assert data["radio"]["limits"]["uk_max_power_dbm"] == 10
-        assert data["protocol_version"] == 1
+        app.handle_key(ord("4"))
+        app.render(term)
+        text = term.text()
+        assert "Radio settings" in text and "UK LEGAL" in text
+        assert "Airtime (80 B)" in text and "71.8 ms" in text
+        assert "7.18 %" in text
+        assert "CanSat" in text and "Receiver" in text
+        assert "Apply to CanSat" in text and "Defaults" in text
 
-        status_code, _, body = http_get(base + "api/telemetry?since=0&limit=5000")
-        telemetry = json.loads(body)
-        assert status_code == 200
-        assert len(telemetry["samples"]) >= 2
-        assert telemetry["samples"][0]["seq"] == 1
-        first_next = telemetry["next_index"]
-        status_code, _, body = http_get(base + f"api/telemetry?since={first_next}")
-        assert json.loads(body)["samples"] == []
+        app.handle_key(ord("5"))
+        app.render(term)
+        text = term.text()
+        assert "Telemetry events" in text and "RUNTIME_FAILURE" in text and "RADIO" in text
+        assert "Command log" in text
 
-        status_code, _, body = http_get(base + "api/events?since=0")
-        events = json.loads(body)
-        assert status_code == 200 and len(events["events"]) == 1
-        assert events["events"][0]["device_name"] == "RADIO"
+        app.handle_key(ord("?"))
+        assert app.modal == ("help",)
+        app.render(term)
+        text = term.text()
+        assert "HELP" in text and "Press any key to close" in text
+        app.handle_key(ord("1"))
+        assert app.modal is None
+        assert app.tab == 4  # the help key closes the overlay only
 
-        status_code, _, body = http_get(base + "api/radio")
-        radio = json.loads(body)
-        assert status_code == 200
-        assert radio["cansat"]["settings"] == RadioSettings().to_dict()
-        assert radio["limits"]["supported_spreading_factors"] == list(range(7, 13))
+        app.tab = 0
+        app.render(term, Theme(), Glyphs(False))
+        ascii_text = term.text()
+        assert "+- Flight state" in ascii_text
+        assert not [char for char in ascii_text if ord(char) > 127]
 
-        status_code, data = http_post(base + "api/command", {"action": "ping"})
-        assert status_code == 200 and data["ok"] is True
-        status_code, data = http_post(base + "api/command", {"action": "arm"})
-        assert status_code == 200 and data["ack"]["flags_detail"]["armed"] is True
-        status_code, data = http_post(base + "api/command", {"action": "deploy_fins"})
-        assert status_code == 200 and data["ack"]["flags_detail"]["fins_deployed"] is True
-        status_code, data = http_post(base + "api/command", {"action": "bogus"})
-        assert status_code == 400 and data["ok"] is False
-
-        status_code, data = http_post(
-            base + "api/radio", {"frequency_mhz": 433.5, "power_dbm": 10}
-        )
-        assert status_code == 200 and data["ok"] is True
-        assert data["ack"]["radio"]["frequency_hz"] == 433_500_000
-
-        status_code, data = http_post(
-            base + "api/radio", {"frequency_hz": 433_000_000}
-        )
-        assert status_code == 422
-        assert data["ok"] is False and data["result_name"] == "REJECTED"
-        assert "UK" in data["error"]
-
-        status_code, data = http_post(base + "api/radio", {"power_dbm": 20})
-        assert status_code == 422 and data["result_name"] == "INVALID"
-
-        status_code, data = http_post(base + "api/radio", {"bogus": 1})
-        assert status_code == 400 and "unknown radio fields" in data["error"]
-
-        status_code, data = http_post(base + "api/radio", {"frequency_mhz": "x"})
-        assert status_code == 400
-
-        status_code, data = http_post(base + "api/handshake", {})
-        assert status_code == 200 and data["ok"] is True
-
-        status_code, _, body = http_get(base + "api/commands?limit=20")
-        commands = json.loads(body)["commands"]
-        assert any(item["command"] == "PING" and item["ok"] for item in commands)
-        assert any(item["local_error"] for item in commands)
-
-        status_code, headers, body = http_get(base + "api/export.csv")
-        assert status_code == 200
-        assert "text/csv" in headers["Content-Type"]
-        assert "attachment" in headers["Content-Disposition"]
-        rows = list(csv.reader(io.StringIO(body.decode("utf-8"))))
-        assert rows[0][0] == "t_ms"
-        assert len(rows) > 1
-
-        with pytest.raises(urllib.error.HTTPError) as exc:
-            http_get(base + "api/nope")
-        assert exc.value.code == 404
+        small = FakeTerminal(60, 20)
+        app.render(small)
+        assert "Terminal too small" in small.text()
     finally:
-        server.stop()
+        station.stop()
+
+
+def test_tui_controls_confirm_export_and_radio(tmp_path):
+    station = GroundStation(
+        SimulatedTransport(make_sim()), command_timeout=0.5, handshake_interval=0.15
+    )
+    station.start()
+    csv_path = tmp_path / "tui_flight.csv"
+    try:
+        wait_until(lambda: station.status()["link"]["state"] == "connected")
+        app = TuiApp(station, csv_path=csv_path, unicode=True)
+        app.poll()
+        term = FakeTerminal(120, 36)
+        app.render(term)
+
+        # Arm requires confirmation; declining leaves the CanSat disarmed.
+        app.handle_key(ord("a"))
+        assert app.modal is not None and app.modal[0] == "confirm"
+        app.render(term)
+        text = term.text()
+        assert "Confirm" in text and "Arm the CanSat" in text and "[Y] Yes" in text
+        app.handle_key(ord("n"))
+        app.poll()
+        assert app.modal is None and not app.busy
+        assert station.status()["state"]["flags_detail"]["armed"] is False
+
+        app.handle_key(ord("a"))
+        app.handle_key(ord("y"))
+        pump_until(app, lambda: not app.busy)
+        assert "Arm OK" in app.last_command[0], app.last_command
+        assert station.status()["state"]["flags_detail"]["armed"] is True
+
+        app.handle_key(ord("f"))
+        assert app.modal is not None and app.modal[0] == "confirm"
+        app.handle_key(ord("y"))
+        pump_until(app, lambda: not app.busy)
+        assert "Deploy fins OK" in app.last_command[0], app.last_command
+
+        app.handle_key(ord("x"))
+        pump_until(app, lambda: not app.busy)
+        assert "PING OK" in app.last_command[0], app.last_command
+
+        app.handle_key(ord("d"))
+        pump_until(app, lambda: not app.busy)
+        assert "Disarm OK" in app.last_command[0], app.last_command
+
+        # Deploying while disarmed is refused locally, without a modal.
+        app.handle_key(ord("p"))
+        assert app.modal is None
+        assert "arm first" in app.message[0]
+
+        # Export writes CSV immediately.
+        app.handle_key(ord("e"))
+        assert csv_path.exists()
+        rows = list(csv.reader(io.StringIO(csv_path.read_text(encoding="utf-8"))))
+        assert rows[0][0] == "t_ms" and len(rows) >= 2
+        assert "Saved" in app.message[0]
+
+        # Radio form: edit frequency, preview legality, apply, reset.
+        app.handle_key(ord("4"))
+        app.render(term)
+        assert app.tab == 3 and app.radio_sel == 0
+        app.handle_key(10)  # Enter starts editing the selected numeric field
+        assert app.edit_field == "frequency" and app.edit_buffer == "434.000"
+        app.handle_key(21)  # Ctrl-U clears the pre-filled value
+        for char in "433.500":
+            app.handle_key(ord(char))
+        app.handle_key(10)
+        assert app.edit_field is None
+        assert app.radio_values["frequency_hz"] == 433_500_000
+
+        app.handle_key(10)
+        app.handle_key(21)
+        for char in "433.000":
+            app.handle_key(ord(char))
+        app.handle_key(10)
+        supported, uk = app._radio_errors()
+        assert not supported and uk
+        app.render(term)
+        text = term.text()
+        assert "NOT LEGAL" in text and "433.05-434.79" in text
+        app.handle_key(ord("s"))
+        app.poll()
+        assert not app.busy
+        assert "Fix radio errors" in app.message[0]
+        assert station.radio_settings().frequency_hz == 434_000_000
+
+        app.handle_key(ord("r"))
+        assert app.radio_values["frequency_hz"] == 434_000_000
+
+        app.radio_sel = 0
+        app.handle_key(10)
+        app.handle_key(21)
+        for char in "433.500":
+            app.handle_key(ord(char))
+        app.handle_key(10)
+        for _ in range(7):
+            app.handle_key(curses.KEY_DOWN)
+        assert app.radio_sel == 7
+        app.render(term)
+        assert "Apply to CanSat" in term.text()
+        app.handle_key(10)
+        pump_until(app, lambda: not app.busy)
+        assert station.radio_settings().frequency_hz == 433_500_000
+        assert "SET_RADIO OK" in app.last_command[0], app.last_command
+
+        # Bad manual input keeps the field in edit mode and shows the error.
+        app.radio_sel = 0
+        app.handle_key(10)
+        app.handle_key(21)
+        for char in "abc":
+            app.handle_key(ord(char))
+        app.handle_key(10)
+        assert app.edit_field == "frequency"
+        app.render(term)
+        assert "Invalid value for Frequency" in term.text()
+        app.handle_key(27)  # Esc cancels
+        assert app.edit_field is None
+    finally:
+        station.stop()
+
+
+def test_tui_logs_scroll_and_quit():
+    station = GroundStation(DummyTransport(), auto_handshake=False)
+    station.start()
+    try:
+        for index in range(5):
+            station.handle_payload(
+                f'{{"t_ms":{index},"type":2,"device":8,"status":1,"detail":{index}}}'.encode()
+            )
+        app = TuiApp(station, unicode=True)
+        app.poll()
+        app.tab = 4
+        term = FakeTerminal(120, 32)
+        app.render(term)
+        text = term.text()
+        assert "Telemetry events" in text and "RUNTIME_FAILURE" in text
+        assert "5 events" in text
+        app.handle_key(curses.KEY_PPAGE)
+        assert app.log_scroll == 1
+        app.render(term)
+        assert "-1" in term.text()
+        app.handle_key(curses.KEY_NPAGE)
+        assert app.log_scroll == 0
+
+        small = FakeTerminal(60, 20)
+        app.render(small)
+        assert "Terminal too small" in small.text()
+        assert app.handle_key(ord("1")) is True
+        assert app.handle_key(ord("q")) is False
+        app.tab = 0
+        app.render(term)
+        assert app.handle_key(ord("q")) is False
+    finally:
         station.stop()

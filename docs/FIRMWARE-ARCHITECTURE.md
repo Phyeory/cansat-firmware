@@ -32,7 +32,7 @@ firmware/
 tests/                               # Host C unit tests and Python analysis tests
 run_tests.sh                         # Runs all host checks (C, pytest, ARM syntax)
 
-ground_station/                      # Host-side receiver/decoder/dashboard (Python, see GROUND-STATION.md)
+ground_station/                      # Host-side receiver/decoder/TUI (Python, see GROUND-STATION.md)
 ```
 
 The exact build-system file list may differ by toolchain. Any new C source files must be added to the active build configuration (currently the repository includes an IAR EWARM project).
@@ -113,7 +113,7 @@ Use non-blocking UART reception (interrupt or DMA as appropriate) so radio traff
 
 ### Ground-station data receiving and processing
 
-The radio receiver, packet decoder, live display, and export tools run on the **ground station**, not on the CanSat MCU. The host implementation lives in the top-level `ground_station/` package; see [GROUND-STATION.md](GROUND-STATION.md) for the shared binary protocol (mirrored in `firmware/App/Telemetry/{inc,src}/cansat_protocol.{h,c}`), UK radio validation, CLI, HTTP API and dashboard. Keep the firmware codec and Python codec in sync when the packet format changes.
+The radio receiver, packet decoder, live display, and export tools run on the **ground station**, not on the CanSat MCU. The host implementation lives in the top-level `ground_station/` package; see [GROUND-STATION.md](GROUND-STATION.md) for the shared binary protocol (mirrored in `firmware/App/Telemetry/{inc,src}/cansat_protocol.{h,c}`), UK radio validation, CLI and terminal UI. Keep the firmware codec and Python codec in sync when the packet format changes.
 
 This is distinct from **receiving on the CanSat**: the CanSat radio driver can receive ground commands if the mission needs bidirectional communication. Those bytes are decoded by the protocol/command layer and then passed to application logic; the ground-station receiver itself is still host-side software.
 

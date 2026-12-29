@@ -26,3 +26,6 @@ tests/build/
 # Fetched locally by firmware/Drivers/CanSat/third_party/bsec2/fetch_bsec2.sh
 firmware/Drivers/CanSat/third_party/bsec2/inc/
 firmware/Drivers/CanSat/third_party/bsec2/lib/
+.result
+result
+result-*

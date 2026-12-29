@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 set -u
 
+# Pure-Nix entry point: outside the flake shell, re-exec inside
+# `nix develop` (the combined shell in flake.nix) so make/gcc/python/arm
+# all come from the sandboxed Nix store, never from a pip venv.
+if [ -z "${CANSAT_IN_NIX:-}" ] && command -v nix >/dev/null 2>&1; then
+  cd "$(dirname "$0")"
+  exec nix develop .#default --command bash ./run_tests.sh "$@"
+fi
+
 cd "$(dirname "$0")"
 status=0
 
@@ -10,7 +18,7 @@ echo "== STM32 host unit tests =="
 if command -v make >/dev/null 2>&1 && command -v "${CC:-gcc}" >/dev/null 2>&1; then
   make -C tests clean test-all || status=1
 else
-  nix-shell -p gcc gnumake --run 'make -C tests clean test-all' || status=1
+  nix-shell -p gcc gnumake --run 'make -C tests clean test-all' || status=1  # legacy fallback only
 fi
 
 echo "== Analysis Python tests =="
@@ -18,7 +26,7 @@ if python3 -c 'import numpy, pandas, pytest, matplotlib' >/dev/null 2>&1; then
   python3 -m pytest -q tests || status=1
 else
   nix-shell -p 'python3.withPackages (ps: with ps; [ pandas numpy pytest matplotlib ])' \
-    --run 'python3 -m pytest -q tests' || status=1
+    --run 'python3 -m pytest -q tests' || status=1  # legacy fallback only
 fi
 
 echo "== ARM firmware syntax check =="

@@ -2,9 +2,9 @@
 
 from .radio import DEFAULT_RADIO, RadioSettings
 from .receiver import ReceivedPayload, SerialTransport, StreamDecoder
-from .server import StationServer
 from .simulator import CanSatSimulator, SimulatedTransport
 from .station import CommandOutcome, GroundStation
+from .tui import TuiApp, run_tui
 
 __version__ = "0.1.0"
 
@@ -17,7 +17,8 @@ __all__ = [
     "ReceivedPayload",
     "SerialTransport",
     "SimulatedTransport",
-    "StationServer",
     "StreamDecoder",
+    "TuiApp",
     "__version__",
+    "run_tui",
 ]

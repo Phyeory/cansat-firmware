@@ -1,4 +1,4 @@
-"""Deterministic simulated CanSat for demos, tests and dashboard development."""
+"""Deterministic simulated CanSat for tests and the `--sim` mode."""
 
 from __future__ import annotations
 
@@ -89,7 +89,7 @@ class CanSatSimulator:
 
     @property
     def description(self) -> str:
-        return "simulated CanSat (demo flight)"
+        return "simulated CanSat"
 
     @property
     def descent_duration_s(self) -> float:

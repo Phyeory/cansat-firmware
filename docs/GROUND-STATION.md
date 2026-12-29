@@ -1,45 +1,47 @@
 # Ground station
 
-`ground_station/` is the host-side receiver, decoder, dashboard and remote
+`ground_station/` is the host-side receiver, decoder, terminal UI and remote
 control application for the Celestium CanSat. It needs only the Python 3
-standard library; `pyserial` is required only when using a serial LoRa
-receiver. The package mirrors the firmware protocol in
+standard library (`curses`); `pyserial` is required only when using a serial
+LoRa receiver. The package mirrors the firmware protocol in
 `firmware/App/Telemetry/{inc,src}/cansat_protocol.{h,c}` and the radio rules
 in `firmware/Drivers/CanSat/{inc,src}/radio.{h,c}`.
 
 ## Quick start
 
 ```bash
-# Demo with a deterministic simulated flight and a local dashboard
-python3 -m ground_station --open
+# Simulated flight (no receiver hardware needed)
+python3 -m ground_station --sim
 
-# Real serial-attached LoRa receiver (raw binary or newline-delimited hex)
-python3 -m ground_station --receiver serial --serial /dev/ttyUSB0 --baud 115200
-
-# Serial receiver that prints/passes newline-delimited hex frames ("RX: ...")
-python3 -m ground_station --receiver serial --serial /dev/ttyUSB0 --serial-hex
+# Serial-attached LoRa receiver: explicit port, or auto-detect the first port
+python3 -m ground_station /dev/ttyUSB0
+python3 -m ground_station
 
 # Other options
 python3 -m ground_station --list-ports
-python3 -m ground_station --host 0.0.0.0 --port 8080 --csv flight.csv
-python3 -m ground_station --no-csv --no-handshake --command-timeout 2.0
+python3 -m ground_station /dev/ttyUSB0 --baud 115200
 ```
 
-The server prints its URL (default `http://127.0.0.1:8080/`) and radio
-summary. Telemetry is recorded to a CSV file by default
-(`flight_<timestamp>.csv`) and written on shutdown; the same rows are
-available live from `/api/export.csv`. `--open` opens the dashboard in the
-default browser.
+The ground station starts directly in a full-screen terminal UI. It needs an
+interactive terminal of at least 92 columns × 28 rows; below that it shows a
+resize message. Telemetry is recorded to a CSV file by default
+(`flight_<timestamp>.csv`, written on exit); press `e` in the TUI to write it
+immediately. Quitting prints the number of packets/events received and the
+packet loss percentage.
 
 ## Receivers and stream framing
 
-`--receiver simulated` uses `CanSatSimulator`: a deterministic INIT → ASCENT
-→ DESCENT → LANDING flight with the HP-354 heater profile, optional packet
-loss (`loss_every`), and firmware-compatible command/ACK semantics. It can
-also be driven manually with `SimulatedTransport` in tests.
+`--sim` uses `CanSatSimulator`: a deterministic INIT → ASCENT → DESCENT →
+LANDING flight with the HP-354 heater profile, optional packet loss
+(`loss_every`), and firmware-compatible command/ACK semantics. It is also
+driven manually with `SimulatedTransport` in tests.
 
-`--receiver serial` reads through `SerialTransport` (auto-reconnects every
-2 s). `StreamDecoder` accepts a mix of:
+Without `--sim`, `SerialTransport` reads through the serial port and
+auto-reconnects every 2 s. If `PORT` is omitted, the first detected serial
+port is used. Framing is auto-detected: outgoing commands are sent as raw
+binary until hex-framed input is seen, then as newline-terminated hex lines
+(`hex_framing=True`/`False` can still force a mode programmatically).
+`StreamDecoder` accepts a mix of:
 
 - raw binary protocol packets (`43 53 ...`, validated by CRC, with resync on
   corruption);
@@ -51,6 +53,52 @@ also be driven manually with `SimulatedTransport` in tests.
 
 Non-packet text lines are ignored. Oversized line noise is dropped and
 counted.
+
+## Terminal UI
+
+The UI uses alternate-screen curses, colour (when the terminal supports it),
+box-drawn panels, live redrawing, modal dialogs and mouse-clickable tabs.
+When UTF-8 is unavailable it falls back to pure ASCII borders and charts.
+Charts use braille dots for high resolution on Unicode terminals and `*`
+markers in ASCII mode.
+
+A status header always shows link state, handshake result/latency, last-RX
+age, packet loss, RSSI/SNR and the CSV filename. Five tabs cover all station
+features:
+
+| Tab | Contents |
+|---|---|
+| `1 Flight` | Phase track (INIT/ASCENT/DESCENT/LANDING), flags (ARMED, PARACHUTE, FINS, GAS VALID), sensor-validity dots, remote-control buttons and command status, all telemetry readouts, altitude vs time (plus acceleration vs time on wide terminals) |
+| `2 Charts` | Altitude vs time, temperature vs altitude, pressure vs time and 3-axis acceleration charts |
+| `3 Map` | Auto-fitting north-up GNSS track from the latest 5,000 fixes, start/now markers, scale bar, span and distance from start |
+| `4 Radio` | Editable radio settings (frequency, power, bandwidth, spreading factor, coding rate, sync word, CRC) with live airtime, duty-cycle, UK-legality badge and error list; current CanSat/receiver settings |
+| `5 Logs` | Telemetry event log and command history (newest first, scrolling) |
+
+### Keys
+
+| Key | Action |
+|---|---|
+| `1`–`5`, `Tab` / `Shift-Tab` | Switch tabs (tabs are also mouse-clickable) |
+| `q` | Quit (CSV is saved) |
+| `?` / `F1` | Help overlay |
+| `e` | Export CSV now |
+| `x` | PING / handshake |
+| `a` | Arm (confirmation dialog) |
+| `d` | Disarm |
+| `p` | Deploy parachute (confirmation dialog; requires armed) |
+| `f` | Deploy fins (confirmation dialog; requires armed) |
+| `↑`/`↓` (or `k`/`j`) | Radio tab: select a field or button |
+| `←`/`→` (or `h`/`l`) | Radio tab: adjust the selected value |
+| `Enter` / `Space` | Radio tab: edit a numeric field, toggle a choice, or activate the selected button |
+| `s` / `r` | Radio tab: apply to CanSat / reset form to defaults |
+| `PgUp`/`PgDn` (or `[`/`]`) | Logs tab: scroll older/newer |
+| `Ctrl-U` | While editing: clear the input; `Enter` confirms, `Esc` cancels |
+
+Radio numeric fields (frequency MHz, power dBm, sync word hex) open an inline
+edit prompt; `←`/`→` steps frequency by 10 kHz, power by 1 dBm and sync word
+by one. Confirm dialogs use `y`/`Y` to accept and `n`/`N`/`Esc` to cancel.
+Arm, parachute and fins actions only fire when the link is connected and the
+flags allow them; deploy commands also require the CanSat to be armed.
 
 ## Binary protocol (version 1)
 
@@ -156,7 +204,7 @@ Defaults match `radio.h`: 434.000 MHz, 10 dBm, 250 kHz bandwidth, SF7, CR 4/5,
 sync word `0x12`, CRC on. Supported values are bandwidth 125/250/500 kHz, SF
 7–12 and coding rates 4/5–4/8; power is 0–17 dBm.
 
-`RadioSettings.uk_errors()` enforces the UK rules used by the dashboard and
+`RadioSettings.uk_errors()` enforces the UK rules used by the radio tab and
 `GroundStation.set_radio()`:
 
 - frequency within 433.05–434.79 MHz;
@@ -165,69 +213,42 @@ sync word `0x12`, CRC on. Supported values are bandwidth 125/250/500 kHz, SF
   be ≤ 10 % (the default link is ≈71.8 ms per 80-byte packet, ≈7.18 % duty);
 - at ≤ 1 dBm continuous operation is allowed.
 
-The dashboard shows airtime and duty cycle live for candidate settings and
-marks UK legality before sending.
+The radio tab shows airtime and duty cycle live for candidate settings and
+marks UK legality before sending; Apply is refused while errors are shown.
 
 ## Station behaviour
 
 - Automatic PING/ACK handshake when the link is quiet; link state is
   `connected` (telemetry within 3.5 s), `handshaking` or `disconnected`.
 - Commands get sequence numbers and wait for a matching ACK with a 1.5 s
-  timeout by default; a timeout is reported with `timed_out: true`.
+  timeout by default; a timeout is reported as an error in the command log.
+  TUI commands run in a background thread so the display stays responsive.
 - Telemetry sequence gaps are counted as lost packets; duplicates and
   out-of-order packets are tracked separately. Loss percentage is shown in
-  status and on shutdown.
+  the header and on shutdown.
 - Telemetry history (default 100,000 samples), events (2,000), and command
-  history (100) are kept in memory and exportable.
+  history (100) are kept in memory and exportable. The TUI keeps the latest
+  20,000 samples for its charts and map.
 - RSSI/SNR from receiver comment lines are attached to samples and shown in
-  status. CSV columns: `t_ms, seq, temp_c, pressure_hpa, bme_temp_c,
+  the header. CSV columns: `t_ms, seq, temp_c, pressure_hpa, bme_temp_c,
   bme_pressure_hpa, rh_pct, gas_resistance_ohm, sht_temp_c, sht_rh_pct,
   acc_x, acc_y, acc_z, gyr_x, gyr_y, gyr_z, lat, lon, gps_alt_m, sats,
   mag_x, mag_y, mag_z, gas_heater_step, gas_heater_temp_c, state, flags,
   valid_mask, rx_time, rx_unix`.
 
-## HTTP API
-
-`StationServer` binds to `127.0.0.1:8080` by default and serves the
-self-contained dashboard at `/` (static assets under `/static/`, no CDN).
-It is a plain local API; do not expose it to untrusted networks.
-
-| Method | Path | Description |
-|---|---|---|
-| GET | `/api/status` | Link, handshake, state/flags/valid mask, radio summary, latest sample and counters |
-| GET | `/api/telemetry?since=0&limit=5000` | Samples after `since` index: `{"next_index", "samples"}` |
-| GET | `/api/events?since=0&limit=500` | Events after `since` index: `{"next_index", "events"}` |
-| GET | `/api/radio` | CanSat and receiver settings, defaults and limits |
-| GET | `/api/commands?limit=50` | Recent command outcomes: `{"commands": [...]}` |
-| GET | `/api/export.csv` | Download all telemetry as CSV |
-| POST | `/api/command` | `{"action": "ping"\|"handshake"\|"arm"\|"disarm"\|"deploy_parachute"\|"deploy_fins"}` |
-| POST | `/api/radio` | Partial radio update using fields above, e.g. `{"frequency_mhz":433.5,"power_dbm":10}` |
-| POST | `/api/handshake` | Force a PING/ACK handshake (`{}`) |
-
-Command and radio POSTs return a `CommandOutcome` JSON object with `ok`,
-`seq`, `result`/`result_name`, `ack`, `error`, `local_error`, `timed_out`
-and `latency_ms`. HTTP status is `200` on ACKed OK, `422` for local
-validation rejection/unsupported settings, `504` on ACK timeout, `502` if no
-ACK exists, `400` for malformed requests.
-
-The dashboard displays the state phase track, flags and validity bits,
-readouts, altitude/time, temperature/altitude, pressure/time and 3-axis
-acceleration charts, a GNSS map with optional OpenStreetMap tiles, event and
-command logs, and controls for deploying the parachute/fins, arming and
-changing radio settings.
-
 ## Tests
 
 ```bash
-# Ground-station suite (pytest; use the same Python environment as run_tests.sh)
-nix-shell -p 'python3.withPackages (ps: with ps; [ pytest ])' \
-  --run 'python3 -m pytest -q tests/test_ground_station.py'
+# Ground-station suite inside the Nix dev shell
+nix develop .#ground_station --command python3 -m pytest -q tests/test_ground_station.py
 
 # Full repository checks: C host tests, Python suites and ARM syntax check
 ./run_tests.sh
 ```
 
 The ground-station tests cover golden protocol vectors, codec/validation,
-events, radio/UK duty rules, stream decoding/resync, simulator flight and
-command semantics, station link/handshake/timeout/loss/CSV behaviour, and the
-HTTP API/dashboard assets.
+events, radio/UK duty rules, stream decoding/resync, serial auto-framing,
+simulator flight and command semantics, station link/handshake/timeout/loss/
+CSV behaviour, and the TUI (all tabs, charts/readouts, ASCII fallback,
+confirmations, keys, radio editing/preview/apply/reset, export, logs and
+small-terminal handling).

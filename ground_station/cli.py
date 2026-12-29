@@ -1,19 +1,16 @@
-"""Command-line entry point for the CanSat ground station."""
+"""Command-line entry point for the CanSat ground station TUI."""
 
 from __future__ import annotations
 
 import argparse
 import sys
-import time
-import webbrowser
 from datetime import datetime
 from pathlib import Path
 
-from .radio import DEFAULT_RADIO
 from .receiver import SerialTransport, list_serial_ports
-from .server import StationServer
 from .simulator import CanSatSimulator, SimulatedTransport
 from .station import GroundStation
+from .tui import run_tui
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -21,54 +18,55 @@ def build_parser() -> argparse.ArgumentParser:
         prog="python -m ground_station",
         description=(
             "Celestium CanSat ground station: receives binary telemetry from a "
-            "simulated CanSat or serial LoRa receiver and serves a local "
-            "dashboard with live plots, GNSS tracking, state display, remote "
-            "control and UK-legal radio settings."
+            "serial LoRa receiver or the built-in simulator and runs a full-screen "
+            "terminal UI with live plots, GNSS tracking, remote control and "
+            "UK-legal radio settings."
         ),
     )
     parser.add_argument(
-        "--receiver",
-        choices=("simulated", "serial"),
-        default="simulated",
-        help="telemetry source (default: simulated demo flight)",
+        "port",
+        nargs="?",
+        metavar="PORT",
+        help="serial port of the LoRa receiver (default: first detected port)",
     )
-    parser.add_argument("--serial", metavar="DEVICE", help="serial port for --receiver serial")
-    parser.add_argument("--baud", type=int, default=115200, help="serial baud rate (default: 115200)")
     parser.add_argument(
-        "--serial-hex",
+        "--sim",
         action="store_true",
-        help="serial bridge expects/produces newline-terminated hex frames",
+        help="run the built-in simulated flight instead of a serial receiver",
     )
-    parser.add_argument("--host", default="127.0.0.1", help="HTTP bind address (default: 127.0.0.1)")
-    parser.add_argument("--port", type=int, default=8080, help="HTTP port (default: 8080)")
     parser.add_argument(
-        "--csv",
-        metavar="PATH",
-        help="CSV recording path (default: flight_<timestamp>.csv)",
+        "--baud",
+        type=int,
+        default=115200,
+        help="serial baud rate (default: 115200)",
     )
-    parser.add_argument("--no-csv", action="store_true", help="disable CSV recording")
     parser.add_argument(
-        "--no-handshake",
+        "--list-ports",
         action="store_true",
-        help="disable automatic PING/ACK handshake attempts",
+        help="list serial ports and exit",
     )
-    parser.add_argument(
-        "--command-timeout",
-        type=float,
-        default=1.5,
-        help="ACK timeout in seconds for commands (default: 1.5)",
-    )
-    parser.add_argument("--open", action="store_true", help="open the dashboard in a browser")
-    parser.add_argument("--list-ports", action="store_true", help="list serial ports and exit")
     return parser
 
 
+def _auto_port() -> str:
+    ports = list_serial_ports()
+    if not ports:
+        raise RuntimeError(
+            "no serial ports found; connect the LoRa receiver or pass --sim"
+        )
+    for device, description in ports:
+        if "ttyUSB" in device or "ttyACM" in device or "usb" in description.lower():
+            return device
+    return ports[0][0]
+
+
 def _make_transport(args: argparse.Namespace):
-    if args.receiver == "simulated":
+    if args.sim:
+        if args.port:
+            raise ValueError("PORT cannot be combined with --sim")
         return SimulatedTransport(CanSatSimulator())
-    if not args.serial:
-        raise ValueError("--receiver serial requires --serial DEVICE")
-    return SerialTransport(args.serial, args.baud, hex_framing=args.serial_hex)
+    port = args.port or _auto_port()
+    return SerialTransport(port, args.baud)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -88,78 +86,41 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{device}\t{description}")
         return 0
 
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print("error: the ground station TUI needs an interactive terminal", file=sys.stderr)
+        return 1
+
     try:
         transport = _make_transport(args)
     except Exception as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
-    csv_path: Path | None
-    if args.no_csv:
-        csv_path = None
-    elif args.csv is not None:
-        csv_path = Path(args.csv) if args.csv else None
-    else:
-        csv_path = Path(f"flight_{datetime.now():%Y%m%d_%H%M%S}.csv")
-
-    station = GroundStation(
-        transport,
-        command_timeout=args.command_timeout,
-        auto_handshake=not args.no_handshake,
-    )
+    station = GroundStation(transport)
     try:
         station.start()
     except Exception as exc:
         print(f"error: could not open receiver: {exc}", file=sys.stderr)
         return 1
 
+    csv_path = Path(f"flight_{datetime.now():%Y%m%d_%H%M%S}.csv")
+    exit_code = 0
     try:
-        server = StationServer(station, args.host, args.port)
+        run_tui(station, csv_path=csv_path)
     except Exception as exc:
-        station.stop()
-        print(f"error: could not start HTTP server: {exc}", file=sys.stderr)
-        return 1
-    server.start()
-
-    radio = DEFAULT_RADIO
-    print(f"Ground station listening on {server.url}")
-    print(f"Receiver: {transport.description}")
-    print(
-        f"Radio defaults: {radio.frequency_mhz:.3f} MHz, {radio.power_dbm} dBm, "
-        f"{radio.bandwidth_khz} kHz, SF{radio.spreading_factor}, "
-        f"CR {radio.coding_rate_num}/{radio.coding_rate_den}: "
-        f"{radio.airtime_ms():.1f} ms/packet, {radio.duty_cycle_percent():.2f}% duty"
-    )
-    if csv_path is not None:
-        print(f"Recording telemetry to {csv_path} (also downloadable from /api/export.csv)")
-    else:
-        print("CSV recording disabled")
-
-    if args.open:
-        try:
-            webbrowser.open(server.url)
-        except Exception:
-            pass
-
-    status: dict | None = None
-    try:
-        while True:
-            time.sleep(0.5)
-    except KeyboardInterrupt:
-        print()
+        print(f"error: {exc}", file=sys.stderr)
+        exit_code = 1
     finally:
         try:
             status = station.status()
         except Exception:
             status = None
-        server.stop()
         station.stop()
-        if csv_path is not None:
-            try:
-                rows = station.export_csv(csv_path)
-                print(f"Saved {rows} telemetry samples to {csv_path}")
-            except Exception as exc:
-                print(f"error: could not write CSV: {exc}", file=sys.stderr)
+        try:
+            rows = station.export_csv(csv_path)
+            print(f"Saved {rows} telemetry samples to {csv_path}")
+        except Exception as exc:
+            print(f"error: could not write CSV: {exc}", file=sys.stderr)
         if status is not None:
             link = status["link"]
             print(
@@ -167,8 +128,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"{link['events_received']} events, "
                 f"{link['loss_percent']:.1f}% packet loss"
             )
-
-    return 0
+    return exit_code
 
 
 if __name__ == "__main__":

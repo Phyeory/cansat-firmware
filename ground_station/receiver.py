@@ -83,6 +83,7 @@ class StreamDecoder:
         self.comment_lines = 0
         self.dropped_bytes = 0
         self.dropped_lines = 0
+        self.hex_lines = 0
 
     def _handle_comment(self, line: bytes) -> None:
         self.comment_lines += 1
@@ -197,6 +198,7 @@ class StreamDecoder:
                     continue
                 decoded = _decode_hex_line(line)
                 if decoded is not None:
+                    self.hex_lines += 1
                     out.append(ReceivedPayload(decoded, self._take_meta()))
                 continue
 
@@ -226,7 +228,7 @@ class SerialTransport:
         port: str,
         baudrate: int = 115200,
         *,
-        hex_framing: bool = False,
+        hex_framing: bool | None = None,
         reconnect_delay_s: float = 2.0,
     ) -> None:
         self.port = port
@@ -240,7 +242,12 @@ class SerialTransport:
 
     @property
     def description(self) -> str:
-        mode = "hex lines" if self.hex_framing else "raw binary"
+        if self.hex_framing is True:
+            mode = "hex lines"
+        elif self.hex_framing is False:
+            mode = "raw binary"
+        else:
+            mode = "auto framing"
         return f"serial {self.port} @ {self.baudrate} baud ({mode})"
 
     @property
@@ -286,7 +293,12 @@ class SerialTransport:
             self._try_reopen()
         if self._serial is None:
             raise RuntimeError(f"serial port {self.port} is not open: {self.last_error}")
-        if self.hex_framing:
+        use_hex = (
+            self.hex_framing
+            if self.hex_framing is not None
+            else self._decoder.hex_lines > 0
+        )
+        if use_hex:
             data = bytes(payload).hex().encode("ascii") + b"\n"
         else:
             data = bytes(payload)
