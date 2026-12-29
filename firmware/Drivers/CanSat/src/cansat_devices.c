@@ -35,10 +35,10 @@ int cansat_devices_init(cansat_devices_t *devices,
                              spi2,
                              RADIO_nCS_GPIO_Port,
                              RADIO_nCS_Pin,
-                             RADIO_nRST_GPIO_Port,
-                             RADIO_nRST_Pin,
-                             434000000U,
-                             10U);
+                              RADIO_nRST_GPIO_Port,
+                              RADIO_nRST_Pin,
+                              RADIO_DEFAULT_FREQUENCY_HZ,
+                              RADIO_DEFAULT_POWER_DBM);
   /* servo1: SG90 (parachute), servo2: M0090 (fins) */
   status->servo1 = servo_init(&devices->servo1,
                               tim2,

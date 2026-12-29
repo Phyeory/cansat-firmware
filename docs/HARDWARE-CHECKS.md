@@ -27,11 +27,12 @@ fields in `result` identify failures.
 | `cansat_check_servo_travel` | Enables the PWM output, commands 0°, half-travel and full-travel, and confirms the timer compare pulses reach min/mid/max before disabling the output. |
 
 For the radio compatibility check the ground station must use the same
-settings documented in [SENSORS.md](SENSORS.md):
+default settings documented in [SENSORS.md](SENSORS.md):
 434.0 MHz, 250 kHz bandwidth, SF7, 4/5 coding rate, CRC enabled, sync word
 `0x12`, 10 dBm. The register values are defined once in `radio.h`
 (`RADIO_MODEM_CONFIG_1_VALUE = 0x82`, `RADIO_MODEM_CONFIG_2_VALUE = 0x74`,
-`RADIO_MODEM_CONFIG_3_VALUE = 0x04`).
+`RADIO_MODEM_CONFIG_3_VALUE = 0x04`). Runtime changes via the `SET_RADIO`
+command follow the same validation; see [GROUND-STATION.md](GROUND-STATION.md).
 
 The host test suite (`tests/`) exercises the same check functions
 with fake devices, including failure paths, without requiring hardware.

@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Celestium CanSat — Ground Station</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">C</span>
+      <div>
+        <h1>Celestium CanSat</h1>
+        <span class="subtitle">Ground Station</span>
+      </div>
+    </div>
+    <div class="link-summary">
+      <span id="linkPill" class="pill pill-offline"><span class="dot"></span><span id="linkText">connecting…</span></span>
+      <span class="kv"><span class="k">Handshake</span><span id="hsText" class="v">—</span></span>
+      <span class="kv"><span class="k">Last RX</span><span id="lastRxText" class="v">—</span></span>
+      <span class="kv"><span class="k">Loss</span><span id="lossText" class="v">—</span></span>
+      <span class="kv"><span class="k">RSSI / SNR</span><span id="signalText" class="v">—</span></span>
+    </div>
+    <div class="top-actions">
+      <button id="pingBtn" class="btn" type="button">PING handshake</button>
+      <a id="exportLink" class="btn btn-ghost" href="/api/export.csv">Export CSV</a>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="col-main">
+      <section class="panel" id="statePanel">
+        <div class="panel-head">
+          <h2>Flight state</h2>
+          <span id="stateMeta" class="meta">waiting for telemetry…</span>
+        </div>
+        <div class="phase-track" id="phaseTrack">
+          <div class="phase" data-state="0"><span class="phase-idx">0</span><span>INIT</span></div>
+          <div class="phase" data-state="1"><span class="phase-idx">1</span><span>ASCENT</span></div>
+          <div class="phase" data-state="2"><span class="phase-idx">2</span><span>DESCENT</span></div>
+          <div class="phase" data-state="3"><span class="phase-idx">3</span><span>LANDING</span></div>
+        </div>
+        <div class="flags-row" id="flagsRow">
+          <span class="flag" data-flag="armed">ARMED</span>
+          <span class="flag" data-flag="parachute_deployed">PARACHUTE</span>
+          <span class="flag" data-flag="fins_deployed">FINS</span>
+          <span class="flag" data-flag="gas_valid">GAS VALID</span>
+        </div>
+      </section>
+
+      <div class="grid-2">
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Remote control</h2>
+            <span id="cmdStatus" class="meta">—</span>
+          </div>
+          <div class="control-row">
+            <button id="armBtn" class="btn btn-warn" type="button" disabled>Arm</button>
+            <button id="disarmBtn" class="btn" type="button" disabled>Disarm</button>
+            <button id="parachuteBtn" class="btn btn-danger" type="button" disabled>Deploy parachute</button>
+            <button id="finsBtn" class="btn btn-danger" type="button" disabled>Deploy fins</button>
+          </div>
+          <div class="hint">Commands are sent over the radio link and confirmed by an ACK from the CanSat. Deploy commands require the CanSat to be armed.</div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Latest telemetry</h2>
+            <span id="telemetryMeta" class="meta">—</span>
+          </div>
+          <div class="readouts">
+            <div class="readout" data-valid="gnss">
+              <span class="ro-label"><span class="vdot"></span>GNSS altitude</span>
+              <span class="ro-value" id="ro-altitude">—</span><span class="ro-unit">m</span>
+            </div>
+            <div class="readout" data-valid="bmp581">
+              <span class="ro-label"><span class="vdot"></span>Pressure</span>
+              <span class="ro-value" id="ro-pressure">—</span><span class="ro-unit">hPa</span>
+            </div>
+            <div class="readout" data-valid="bmp581">
+              <span class="ro-label"><span class="vdot"></span>Temperature</span>
+              <span class="ro-value" id="ro-temp">—</span><span class="ro-unit">°C</span>
+            </div>
+            <div class="readout" data-valid="bme688">
+              <span class="ro-label"><span class="vdot"></span>BME pressure</span>
+              <span class="ro-value" id="ro-bme-pressure">—</span><span class="ro-unit">hPa</span>
+            </div>
+            <div class="readout" data-valid="bme688">
+              <span class="ro-label"><span class="vdot"></span>BME temp</span>
+              <span class="ro-value" id="ro-bme-temp">—</span><span class="ro-unit">°C</span>
+            </div>
+            <div class="readout" data-valid="bme688">
+              <span class="ro-label"><span class="vdot"></span>Humidity</span>
+              <span class="ro-value" id="ro-rh">—</span><span class="ro-unit">%RH</span>
+            </div>
+            <div class="readout" data-valid="bme688">
+              <span class="ro-label"><span class="vdot"></span>Gas resistance</span>
+              <span class="ro-value" id="ro-gas">—</span><span class="ro-unit">Ω</span>
+            </div>
+            <div class="readout" data-valid="sht45">
+              <span class="ro-label"><span class="vdot"></span>SHT45 temp / RH</span>
+              <span class="ro-value" id="ro-sht">—</span><span class="ro-unit">°C / %</span>
+            </div>
+            <div class="readout" data-valid="lsm6dsv">
+              <span class="ro-label"><span class="vdot"></span>Acceleration</span>
+              <span class="ro-value" id="ro-accel">—</span><span class="ro-unit">m/s²</span>
+            </div>
+            <div class="readout" data-valid="lsm6dsv">
+              <span class="ro-label"><span class="vdot"></span>Gyroscope</span>
+              <span class="ro-value" id="ro-gyro">—</span><span class="ro-unit">°/s</span>
+            </div>
+            <div class="readout" data-valid="mlx90395">
+              <span class="ro-label"><span class="vdot"></span>Magnetometer</span>
+              <span class="ro-value" id="ro-mag">—</span><span class="ro-unit">µT</span>
+            </div>
+            <div class="readout" data-valid="gnss">
+              <span class="ro-label"><span class="vdot"></span>GNSS position</span>
+              <span class="ro-value" id="ro-position">—</span><span class="ro-unit">deg</span>
+            </div>
+            <div class="readout" data-valid="bme688">
+              <span class="ro-label"><span class="vdot"></span>Heater step / temp</span>
+              <span class="ro-value" id="ro-heater">—</span><span class="ro-unit">°C</span>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="grid-2">
+        <section class="panel chart-panel">
+          <div class="panel-head"><h2>Altitude vs time</h2><span class="meta">GNSS MSL, m</span></div>
+          <canvas id="chartAltitude"></canvas>
+        </section>
+        <section class="panel chart-panel">
+          <div class="panel-head"><h2>Temperature vs altitude</h2><span class="meta">BMP581, °C vs m</span></div>
+          <canvas id="chartTempAltitude"></canvas>
+        </section>
+      </div>
+      <div class="grid-2">
+        <section class="panel chart-panel">
+          <div class="panel-head"><h2>Pressure vs time</h2><span class="meta">hPa</span></div>
+          <canvas id="chartPressure"></canvas>
+        </section>
+        <section class="panel chart-panel">
+          <div class="panel-head"><h2>Acceleration</h2><span class="meta">x / y / z, m/s²</span></div>
+          <canvas id="chartAccel"></canvas>
+        </section>
+      </div>
+
+      <section class="panel map-panel">
+        <div class="panel-head">
+          <h2>GNSS track</h2>
+          <div class="map-meta">
+            <span id="mapFix" class="meta">no fix</span>
+            <label class="checkbox"><input type="checkbox" id="osmToggle"> OSM tiles (internet)</label>
+          </div>
+        </div>
+        <canvas id="mapCanvas"></canvas>
+      </section>
+    </section>
+
+    <aside class="col-side">
+      <section class="panel" id="radioPanel">
+        <div class="panel-head">
+          <h2>Radio settings</h2>
+          <span id="radioBadge" class="badge">—</span>
+        </div>
+        <form id="radioForm" class="radio-form" autocomplete="off">
+          <label>Frequency (MHz)
+            <input id="radioFreq" type="number" step="0.001" min="433.050" max="434.790">
+          </label>
+          <div class="form-row">
+            <label>Power (dBm)
+              <input id="radioPower" type="number" step="1" min="0" max="10">
+            </label>
+            <label>Bandwidth (kHz)
+              <select id="radioBw"></select>
+            </label>
+          </div>
+          <div class="form-row">
+            <label>Spreading factor
+              <select id="radioSf"></select>
+            </label>
+            <label>Coding rate
+              <select id="radioCr"></select>
+            </label>
+          </div>
+          <div class="form-row">
+            <label>Sync word (hex)
+              <input id="radioSync" type="text" maxlength="4" placeholder="0x12">
+            </label>
+            <label class="checkbox"><input id="radioCrc" type="checkbox"> CRC enabled</label>
+          </div>
+          <div class="radio-calc">
+            <div><span>Airtime (80 B)</span><strong id="radioAirtime">—</strong></div>
+            <div><span>Duty @ 1 Hz</span><strong id="radioDuty">—</strong></div>
+          </div>
+          <div id="radioErrors" class="radio-errors"></div>
+          <div class="control-row">
+            <button type="button" id="radioApply" class="btn btn-primary">Apply to CanSat</button>
+            <button type="button" id="radioReset" class="btn">Defaults</button>
+          </div>
+          <div id="radioResult" class="hint">—</div>
+        </form>
+        <div class="radio-current">
+          <div><span class="k">CanSat</span><code id="cansatRadioText">—</code></div>
+          <div><span class="k">Receiver</span><code id="receiverRadioText">—</code></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Telemetry events</h2>
+          <span id="eventsMeta" class="meta">0</span>
+        </div>
+        <div id="eventLog" class="log"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Command log</h2>
+          <span id="commandsMeta" class="meta">0</span>
+        </div>
+        <div id="commandLog" class="log"></div>
+      </section>
+    </aside>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

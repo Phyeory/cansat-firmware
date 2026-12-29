@@ -1242,6 +1242,9 @@
         <name>$PROJ_DIR$/../App/Telemetry/src/cansat_init_failure.c</name>
       </file>
       <file>
+        <name>$PROJ_DIR$/../App/Telemetry/src/cansat_protocol.c</name>
+      </file>
+      <file>
         <name>$PROJ_DIR$/../App/Telemetry/src/cansat_telemetry_format.c</name>
       </file>
       <file>

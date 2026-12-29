@@ -193,8 +193,10 @@ int cansat_check_sd_readback(sdcard_t *sd, uint32_t lba)
 
 int cansat_check_radio(radio_t *radio)
 {
-  if ((radio == NULL) ||
-      (radio->frequency_hz != RADIO_DEFAULT_FREQUENCY_HZ))
+  radio_settings_t settings;
+
+  if ((radio == NULL) || (radio_get_settings(radio, &settings) != 0) ||
+      (radio_settings_uk_legal(&settings) == 0))
   {
     return -1;
   }

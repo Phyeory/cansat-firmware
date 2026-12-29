@@ -1,26 +1,28 @@
-# Celestium CanSat — offline data processing
+# Celestium CanSat — firmware, ground station and offline data processing
 
-Post-flight (offline) processing for the Brighton College **Celestium**
-CanSat (UK CanSat 2026-27): load a recorded sensor log, calculate altitude
-and environmental quantities from available measurements, optionally run
-sensor-backed state estimates, and plot only available data.
+Flight and ground software for the Brighton College **Celestium** CanSat
+(UK CanSat 2026-27), plus post-flight analysis of recorded sensor logs.
 
-**Firmware status:** the old STM32G474 flight code was deleted (see
-below), but a fresh **STM32CubeMX-generated template for the
-STM32G491CCT6** custom PCB is now back in the repo under `firmware/` —
-`firmware/CansatMX.ioc` (canonical pin/peripheral config),
-`firmware/Core/` (CubeMX `main.c`/`MX_*_Init`, empty loop) and
-`firmware/Drivers/` (HAL + CMSIS, pruned to the enabled modules and
-G491 headers only; EWARM project in `firmware/EWARM/`). It initialises
-clocks/GPIOs/buses only: **no sensor drivers, flight state machine, SD
-logging or radio code exists yet** — that gets written on top of this
-template, in `USER CODE` sections / new modules. All `nCS`/`nRST` pins
-are active-LOW (idle `GPIO_PIN_SET`, pull-up; SD chip-select is PB6).
-Regenerate with STM32CubeMX 6.18.1 from `firmware/`:
-`config load CansatMX.ioc` → `project generate` (restores the full
-HAL/CMSIS packs we pruned). The rest of the repo is
-the offline Python pipeline in [`analysis/`](analysis/), plus the design
-and report documents.
+**Firmware:** the STM32G491CCT6 custom PCB project lives under `firmware/`:
+CubeMX configuration (`CansatMX.ioc`), HAL/CMSIS drivers, and project code
+under `firmware/App/` and `firmware/Drivers/CanSat/` — sensor drivers
+(BMP581, BME688, LSM6DSV, MLX90395, SHT45, MAX-M10S), flight state machine
+and actuator control, SD logging, the binary telemetry/command protocol and
+SX127x LoRa radio driver with UK 433 MHz validation. Host tests run with
+`./run_tests.sh`; architecture notes are in
+[`docs/FIRMWARE-ARCHITECTURE.md`](docs/FIRMWARE-ARCHITECTURE.md). All
+`nCS`/`nRST` pins are active-LOW (idle `GPIO_PIN_SET`, pull-up; SD
+chip-select is PB6). Regenerate the CubeMX template from `firmware/` with
+STM32CubeMX 6.18.1 (`config load CansatMX.ioc` → `project generate`,
+restoring the full HAL/CMSIS packs we pruned) and preserve `USER CODE`
+sections.
+
+**Ground station:** `ground_station/` is a Python receiver/decoder, web
+dashboard and remote-control server for live flights; see
+[Ground station](#ground-station-ground_station) below.
+
+**Offline pipeline:** [`analysis/`](analysis/) processes recorded logs after
+recovery.
 
 ## What was removed (online code)
 
@@ -39,7 +41,8 @@ Deleted from this repository (recoverable from git history):
   only to test the deleted firmware drivers.
 - `sim/` — the host flight simulator that ran the firmware superloop
   against fake sensors, and its round-trip check.
-- `ground-station/station.py` — the live, in-flight E22 ground station.
+- `ground-station/station.py` — the old E22 JSON ground station (replaced by
+  the LoRa `ground_station/` package described below).
 - `TESTING.md` / `WIRING.md` — instructions for the deleted firmware
   build/test harness and flight-hardware wiring.
 
@@ -84,6 +87,33 @@ python3 analysis/derived_estimator.py SD_LOG.csv --csv out/
 python3 -m pytest tests/test_kalman.py -q   # offline accuracy suite
 ```
 
+## Ground station (`ground_station/`)
+
+`ground_station` implements the binary protocol from
+`firmware/App/Telemetry/src/cansat_protocol.c`, receives telemetry, tracks
+flight state and packet loss, records CSV, and provides remote control
+(arm/disarm, parachute, fins, radio settings) with UK 433 MHz validation. It
+uses only the Python standard library (`pyserial` is needed for a real
+serial receiver).
+
+```bash
+# Simulated demo flight + local dashboard at http://127.0.0.1:8080/
+python3 -m ground_station --open
+
+# Real serial LoRa receiver
+python3 -m ground_station --receiver serial --serial /dev/ttyUSB0 --baud 115200
+# Add --serial-hex if the bridge emits/passes newline-delimited hex frames
+
+python3 -m ground_station --list-ports
+```
+
+The dashboard shows the state phase, flags, live charts (altitude, pressure,
+temperature, acceleration), GNSS map, event/command logs and controls; the
+local HTTP API (`/api/status`, `/api/telemetry`, `/api/events`, `/api/radio`,
+`/api/commands`, `/api/export.csv`, POST `/api/command`, `/api/radio`,
+`/api/handshake`) is documented with the packet format, radio limits and
+serial framing in [`docs/GROUND-STATION.md`](docs/GROUND-STATION.md).
+
 ## Repository layout
 
 ```
@@ -93,9 +123,10 @@ firmware/            STM32G491 firmware (CubeMX project — see firmware/CansatM
   Drivers/           HAL + CMSIS, pruned to enabled modules/G491 (regenerate for full packs)
   EWARM/             IAR EWARM project files generated by CubeMX
 analysis/            offline post-flight pipeline (loader, calculations, optional estimates)
-tests/               host firmware tests and offline Python test suites
+ground_station/      host ground station (binary codec, simulator/serial receiver, CLI, HTTP API, dashboard)
+tests/               host firmware tests and offline Python test suites (incl. test_ground_station.py)
 run_tests.sh         runs every host check (C unit tests, pytest, ARM syntax)
-docs/                data-pipeline and Kalman-noise design documents
+docs/                architecture, sensor/storage/hardware notes and GROUND-STATION.md protocol/API reference
 docs/reports/        PDR publication and budget (LaTeX sources + PDFs)
 ```
 

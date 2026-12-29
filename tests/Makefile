@@ -37,6 +37,7 @@ TEST_SRCS := \
   test_gas.c \
   test_state.c \
   test_serializer.c \
+  test_protocol.c \
   test_queues.c \
   test_logging.c \
   test_gnss_radio.c \
@@ -52,6 +53,7 @@ APP_SRCS := \
   $(ROOT)/firmware/App/Common/src/cansat_frame.c \
   $(ROOT)/firmware/App/Common/src/cansat_hardware_checks.c \
   $(ROOT)/firmware/App/Telemetry/src/cansat_telemetry_format.c \
+  $(ROOT)/firmware/App/Telemetry/src/cansat_protocol.c \
   $(ROOT)/firmware/App/Telemetry/src/cansat_tx_queue.c \
   $(ROOT)/firmware/App/Telemetry/src/cansat_event_queue.c \
   $(ROOT)/firmware/App/Telemetry/src/cansat_init_failure.c \

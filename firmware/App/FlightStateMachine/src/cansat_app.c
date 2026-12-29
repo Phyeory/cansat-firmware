@@ -2,6 +2,7 @@
 #include "cansat_state.h"
 
 #include "cansat_init_failure.h"
+#include "cansat_protocol.h"
 #include "cansat_telemetry_format.h"
 #include "stm32g4xx_hal.h"
 
@@ -36,9 +37,9 @@ static void report_sd_runtime_failure(cansat_app_t *app,
                             (uint8_t)result);
 }
 
-static void transmit_packet(cansat_app_t *app,
-                            const uint8_t *data,
-                            uint16_t len)
+static int transmit_packet(cansat_app_t *app,
+                           const uint8_t *data,
+                           uint16_t len)
 {
   if (radio_send(&app->devices.radio, data, len) != 0)
   {
@@ -46,7 +47,185 @@ static void transmit_packet(cansat_app_t *app,
                               CANSAT_TELEMETRY_RUNTIME_FAILURE,
                               CANSAT_DEVICE_RADIO,
                               (uint8_t)-1);
+    return -1;
   }
+  return 0;
+}
+
+static uint8_t app_status_flags(const cansat_app_t *app)
+{
+  uint8_t flags = 0U;
+
+  if (app == NULL)
+  {
+    return 0U;
+  }
+  if (app->actuator.armed != 0U)
+  {
+    flags |= (uint8_t)CANSAT_PROTOCOL_FLAG_ARMED;
+  }
+  if (app->actuator.parachute_deployed != 0U)
+  {
+    flags |= (uint8_t)CANSAT_PROTOCOL_FLAG_PARACHUTE_DEPLOYED;
+  }
+  if (app->actuator.fins_deployed != 0U)
+  {
+    flags |= (uint8_t)CANSAT_PROTOCOL_FLAG_FINS_DEPLOYED;
+  }
+  if (((app->flight_frame.valid_mask & CANSAT_FRAME_BME688_VALID) != 0U) &&
+      (app->flight_frame.bme688.gas_valid != 0U))
+  {
+    flags |= (uint8_t)CANSAT_PROTOCOL_FLAG_GAS_VALID;
+  }
+  return flags;
+}
+
+static int send_ack(cansat_app_t *app,
+                    uint32_t seq,
+                    uint8_t command_id,
+                    uint8_t result,
+                    const radio_settings_t *reported)
+{
+  radio_t radio = app->devices.radio;
+  uint8_t packet[CANSAT_PROTOCOL_ACK_PACKET_LEN];
+  uint16_t len = 0U;
+
+  if (reported != NULL)
+  {
+    radio.frequency_hz = reported->frequency_hz;
+    radio.power_dbm = reported->power_dbm;
+    radio.bandwidth_khz = reported->bandwidth_khz;
+    radio.spreading_factor = reported->spreading_factor;
+    radio.coding_rate_num = reported->coding_rate_num;
+    radio.coding_rate_den = reported->coding_rate_den;
+    radio.sync_word = reported->sync_word;
+    radio.crc_on = reported->crc_on;
+  }
+
+  if (cansat_protocol_encode_ack(seq,
+                                 command_id,
+                                 result,
+                                 (uint8_t)app->state_machine.state,
+                                 app_status_flags(app),
+                                 &radio,
+                                 HAL_GetTick(),
+                                 packet,
+                                 (uint16_t)sizeof(packet),
+                                 &len) != 0)
+  {
+    return 0;
+  }
+  (void)transmit_packet(app, packet, len);
+  return 1;
+}
+
+static void apply_radio_settings(cansat_app_t *app,
+                                 const radio_settings_t *settings)
+{
+  if (radio_set_settings(&app->devices.radio, settings) != 0)
+  {
+    report_runtime_failure(app, CANSAT_DEVICE_RADIO, -1);
+    return;
+  }
+  if (radio_start_receive(&app->devices.radio) != 0)
+  {
+    report_runtime_failure(app, CANSAT_DEVICE_RADIO, -1);
+  }
+}
+
+static int handle_command(cansat_app_t *app,
+                          const cansat_protocol_command_t *command)
+{
+  uint8_t result = CANSAT_PROTOCOL_RESULT_INVALID;
+  radio_settings_t requested;
+  memset(&requested, 0, sizeof(requested));
+  const radio_settings_t *reported = NULL;
+  uint8_t apply_after_ack = 0U;
+
+  switch (command->id)
+  {
+  case CANSAT_PROTOCOL_CMD_PING:
+    result = CANSAT_PROTOCOL_RESULT_OK;
+    break;
+
+  case CANSAT_PROTOCOL_CMD_SET_ARMED:
+    if (command->armed != 0U)
+    {
+      result = (cansat_app_arm(app) == 0) ? CANSAT_PROTOCOL_RESULT_OK
+                                          : CANSAT_PROTOCOL_RESULT_FAILED;
+    }
+    else
+    {
+      result = (cansat_app_disarm(app) == 0) ? CANSAT_PROTOCOL_RESULT_OK
+                                             : CANSAT_PROTOCOL_RESULT_FAILED;
+    }
+    break;
+
+  case CANSAT_PROTOCOL_CMD_DEPLOY_PARACHUTE:
+  case CANSAT_PROTOCOL_CMD_DEPLOY_FINS:
+    if (cansat_actuator_is_armed(&app->actuator) == 0U)
+    {
+      result = CANSAT_PROTOCOL_RESULT_UNARMED;
+    }
+    else
+    {
+      uint32_t action =
+          (command->id == CANSAT_PROTOCOL_CMD_DEPLOY_PARACHUTE)
+              ? (uint32_t)CANSAT_ACTION_DEPLOY_PARACHUTE
+              : (uint32_t)CANSAT_ACTION_DEPLOY_FINS;
+      int actuator_result = cansat_actuator_apply(&app->actuator, action);
+      if (actuator_result != 0)
+      {
+        report_runtime_failure(app, CANSAT_DEVICE_ACTUATOR, actuator_result);
+        result = CANSAT_PROTOCOL_RESULT_FAILED;
+      }
+      else
+      {
+        result = CANSAT_PROTOCOL_RESULT_OK;
+      }
+    }
+    break;
+
+  case CANSAT_PROTOCOL_CMD_SET_RADIO:
+    requested.frequency_hz = command->frequency_hz;
+    requested.power_dbm = command->power_dbm;
+    requested.bandwidth_khz = command->bandwidth_khz;
+    requested.spreading_factor = command->spreading_factor;
+    requested.coding_rate_num = command->coding_rate_num;
+    requested.coding_rate_den = command->coding_rate_den;
+    requested.sync_word = command->sync_word;
+    requested.crc_on = command->crc_on;
+    if (radio_settings_supported(&requested) != 0)
+    {
+      result = CANSAT_PROTOCOL_RESULT_INVALID;
+    }
+    else if (radio_settings_uk_legal(&requested) == 0)
+    {
+      result = CANSAT_PROTOCOL_RESULT_REJECTED;
+    }
+    else
+    {
+      result = CANSAT_PROTOCOL_RESULT_OK;
+      reported = &requested;
+      apply_after_ack = 1U;
+    }
+    break;
+
+  default:
+    result = CANSAT_PROTOCOL_RESULT_INVALID;
+    break;
+  }
+
+  int ack_attempted = send_ack(app,
+                               command->seq,
+                               command->id,
+                               result,
+                               reported);
+  if (apply_after_ack != 0U)
+  {
+    apply_radio_settings(app, &requested);
+  }
+  return ack_attempted;
 }
 
 static void service_radio(cansat_app_t *app)
@@ -54,6 +233,21 @@ static void service_radio(cansat_app_t *app)
   if ((app == NULL) || (app->init_status.radio != 0))
   {
     return;
+  }
+
+  uint8_t radio_used = 0U;
+  uint8_t rx_buffer[CANSAT_PROTOCOL_MAX_PACKET];
+  uint16_t rx_len = 0U;
+  if (radio_receive(&app->devices.radio,
+                    rx_buffer,
+                    (uint16_t)sizeof(rx_buffer),
+                    &rx_len) == 1)
+  {
+    cansat_protocol_command_t command;
+    if (cansat_protocol_decode_command(rx_buffer, rx_len, &command) == 0)
+    {
+      radio_used = (uint8_t)handle_command(app, &command);
+    }
   }
 
   cansat_telemetry_event_t event;
@@ -68,13 +262,23 @@ static void service_radio(cansat_app_t *app)
       report_sd_runtime_failure(app, CANSAT_DEVICE_TELEMETRY, -1);
       continue;
     }
-    transmit_packet(app, payload, len);
+    (void)transmit_packet(app, payload, len);
+    radio_used = 1U;
   }
 
   cansat_tx_packet_t packet;
   while (cansat_tx_queue_pop(&app->tx_queue, &packet) == 0)
   {
-    transmit_packet(app, packet.data, packet.len);
+    (void)transmit_packet(app, packet.data, packet.len);
+    radio_used = 1U;
+  }
+
+  if (radio_used != 0U)
+  {
+    if (radio_start_receive(&app->devices.radio) != 0)
+    {
+      report_runtime_failure(app, CANSAT_DEVICE_RADIO, -1);
+    }
   }
 }
 
@@ -109,6 +313,14 @@ int cansat_app_init(cansat_app_t *app,
                       &app->devices.sdcard,
                       (app->init_status.sdcard == 0) ? 1U : 0U);
   cansat_tx_queue_init(&app->tx_queue);
+  if (app->init_status.radio == 0)
+  {
+    if (radio_start_receive(&app->devices.radio) != 0)
+    {
+      app->init_status.radio = -1;
+      init_result = -1;
+    }
+  }
   if (init_result != 0)
   {
     cansat_log_device_init_failures(&app->init_status,
@@ -276,12 +488,29 @@ void cansat_app_update(cansat_app_t *app)
   {
     app->last_telemetry_ms = now_ms;
     app->tx_seq++;
-    int tx_result = cansat_telemetry_enqueue_frame(&app->tx_queue,
-                                                   &app->flight_frame,
-                                                   app->tx_seq);
-    if (tx_result != 0)
+    uint8_t packet[CANSAT_TX_PACKET_SIZE];
+    uint16_t packet_len = 0U;
+    int encode_result = cansat_protocol_encode_telemetry(
+        &app->flight_frame,
+        (uint8_t)app->state_machine.state,
+        app_status_flags(app),
+        app->tx_seq,
+        packet,
+        (uint16_t)sizeof(packet),
+        &packet_len);
+    if (encode_result != 0)
     {
-      report_runtime_failure(app, CANSAT_DEVICE_TELEMETRY, tx_result);
+      report_runtime_failure(app, CANSAT_DEVICE_TELEMETRY, encode_result);
+    }
+    else
+    {
+      int tx_result = cansat_tx_queue_push(&app->tx_queue,
+                                           packet,
+                                           packet_len);
+      if (tx_result != 0)
+      {
+        report_runtime_failure(app, CANSAT_DEVICE_TELEMETRY, tx_result);
+      }
     }
     int flush_result = cansat_csv_log_flush(&app->csv_log);
     if (flush_result != 0)

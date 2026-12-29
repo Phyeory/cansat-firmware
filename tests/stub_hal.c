@@ -14,6 +14,18 @@ void fake_hal_reset(void)
   memset(&fake_usart1, 0, sizeof(fake_usart1));
 }
 
+void fake_hal_set_rx_packet(const uint8_t *data, uint16_t len)
+{
+  if ((data == NULL) || (len == 0U) || (len > sizeof(fake_hal.rx_packet)))
+  {
+    return;
+  }
+  memcpy(fake_hal.rx_packet, data, len);
+  fake_hal.rx_packet_len = (uint8_t)len;
+  fake_hal.rx_packet_ready = 1U;
+  fake_hal.irq_flags |= 0x40U;
+}
+
 uint32_t HAL_GetTick(void)
 {
   if (fake_hal.tick_auto_increment != 0U)
@@ -64,6 +76,7 @@ HAL_StatusTypeDef HAL_SPI_TransmitReceive(SPI_HandleTypeDef *hspi,
       if (reg == 0x12U)
       {
         fake_hal.irq_flags = 0U;
+        fake_hal.rx_packet_ready = 0U;
       }
       else
       {
@@ -80,7 +93,33 @@ HAL_StatusTypeDef HAL_SPI_TransmitReceive(SPI_HandleTypeDef *hspi,
     else
     {
       rx[0] = 0U;
-      rx[1] = (reg == 0x12U) ? fake_hal.irq_flags : fake_hal.regs[reg];
+      if ((reg == 0x13U) && (fake_hal.rx_packet_ready != 0U))
+      {
+        rx[1] = fake_hal.rx_packet_len;
+      }
+      else if ((reg == 0x10U) && (fake_hal.rx_packet_ready != 0U))
+      {
+        rx[1] = 0U;
+      }
+      else if (reg == 0x12U)
+      {
+        rx[1] = fake_hal.irq_flags;
+      }
+      else
+      {
+        rx[1] = fake_hal.regs[reg];
+      }
+    }
+  }
+  else if ((len > 1U) && (tx[0] == 0x00U) &&
+           (fake_hal.rx_packet_ready != 0U))
+  {
+    rx[0] = 0U;
+    for (uint16_t i = 1U; i < len; i++)
+    {
+      uint16_t index = (uint16_t)(i - 1U);
+      rx[i] = (index < fake_hal.rx_packet_len)
+                  ? fake_hal.rx_packet[index] : 0U;
     }
   }
   else

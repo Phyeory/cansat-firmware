@@ -27,6 +27,9 @@ typedef struct
   uint8_t suppress_tx_done;
   uint8_t last_tx[512];
   uint16_t last_tx_len;
+  uint8_t rx_packet[256];
+  uint8_t rx_packet_len;
+  uint8_t rx_packet_ready;
   uint32_t spi_calls;
   uint32_t gpio_writes;
   uint32_t delay_calls;
@@ -83,6 +86,7 @@ extern int fake_sd_read_flip_offset;
 extern uint32_t fake_sd_write_count;
 
 void fake_hal_reset(void);
+void fake_hal_set_rx_packet(const uint8_t *data, uint16_t len);
 void fake_devices_reset(void);
 
 #define TEST_ASSERT(condition) \

@@ -24,6 +24,8 @@ static const test_case_t tests[] = {
     {"serializer_gas_columns", test_serializer_gas_columns},
     {"serializer_json", test_serializer_json},
     {"serializer_errors", test_serializer_errors},
+    {"protocol_crc_and_telemetry", test_protocol_crc_and_telemetry},
+    {"protocol_commands_and_ack", test_protocol_commands_and_ack},
     {"tx_queue", test_tx_queue},
     {"event_queue", test_event_queue},
     {"init_failure_logging", test_init_failure_logging},
@@ -33,6 +35,7 @@ static const test_case_t tests[] = {
     {"gnss_freshness", test_gnss_freshness},
     {"radio_init_send_and_errors", test_radio_init_send_and_errors},
     {"radio_check_config", test_radio_check_config},
+    {"radio_settings_and_receive", test_radio_settings_and_receive},
     {"frame_capture_and_gnss", test_frame_capture_and_gnss},
     {"hardware_sensor_checks", test_hardware_sensor_checks},
     {"hardware_sd_radio_servo", test_hardware_sd_radio_servo},
@@ -41,6 +44,7 @@ static const test_case_t tests[] = {
     {"app_init_and_diagnostics", test_app_init_and_diagnostics},
     {"app_actions_and_runtime_failures", test_app_actions_and_runtime_failures},
     {"app_gas_sampling_follows_state", test_app_gas_sampling_follows_state},
+    {"app_protocol_commands", test_app_protocol_commands},
 };
 
 int main(void)

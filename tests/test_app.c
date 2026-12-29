@@ -4,6 +4,7 @@
 #include "cansat_actuator.h"
 #include "cansat_app.h"
 #include "cansat_init_failure.h"
+#include "cansat_protocol.h"
 #include "cansat_state.h"
 #include "cansat_telemetry_format.h"
 
@@ -469,5 +470,185 @@ int test_app_gas_sampling_follows_state(void)
 #else
   TEST_ASSERT(cansat_telemetry_queue_count(&app.telemetry_queue) == 0U);
 #endif
+  return 0;
+}
+
+static void run_command(cansat_app_t *app,
+                        const cansat_protocol_command_t *command)
+{
+  uint8_t packet[CANSAT_PROTOCOL_MAX_PACKET];
+  uint16_t len = 0U;
+  (void)cansat_protocol_encode_command(command, packet,
+                                       (uint16_t)sizeof(packet), &len);
+  app->last_sample_ms = fake_hal.tick;
+  app->last_telemetry_ms = fake_hal.tick;
+  fake_hal_set_rx_packet(packet, len);
+  cansat_app_update(app);
+}
+
+static cansat_protocol_ack_t last_ack(void)
+{
+  cansat_protocol_ack_t ack;
+  memset(&ack, 0, sizeof(ack));
+  (void)cansat_protocol_decode_ack(fake_hal.last_tx,
+                                   fake_hal.last_tx_len,
+                                   &ack);
+  return ack;
+}
+
+int test_app_protocol_commands(void)
+{
+  cansat_app_t app;
+  I2C_HandleTypeDef i2c1;
+  SPI_HandleTypeDef spi1;
+  SPI_HandleTypeDef spi2;
+  SPI_HandleTypeDef spi3;
+  UART_HandleTypeDef usart1;
+  TIM_HandleTypeDef tim2;
+  memset(&i2c1, 0, sizeof(i2c1));
+  memset(&spi1, 0, sizeof(spi1));
+  memset(&spi2, 0, sizeof(spi2));
+  memset(&spi3, 0, sizeof(spi3));
+  memset(&usart1, 0, sizeof(usart1));
+  memset(&tim2, 0, sizeof(tim2));
+  TEST_ASSERT(init_app(&app, &i2c1, &spi1, &spi2, &spi3,
+                       &usart1, &tim2) == 0);
+  TEST_ASSERT(fake_hal.regs[0x01] == 0x85U);
+
+  fake_hal.tick = 1000U;
+  app.last_sample_ms = 0U;
+  app.last_telemetry_ms = 0U;
+  cansat_app_update(&app);
+  TEST_ASSERT(app.tx_seq == 1U);
+  TEST_ASSERT(fake_hal.last_tx_len == CANSAT_PROTOCOL_TELEMETRY_PACKET_LEN);
+  cansat_protocol_telemetry_t telemetry;
+  TEST_ASSERT(cansat_protocol_decode_telemetry(fake_hal.last_tx,
+                                               fake_hal.last_tx_len,
+                                               &telemetry) == 0);
+  TEST_ASSERT(telemetry.seq == 1U);
+  TEST_ASSERT(telemetry.t_ms == 1000U);
+  TEST_ASSERT(telemetry.state == CANSAT_STATE_ASCENT);
+  TEST_ASSERT(telemetry.valid_mask ==
+              (uint8_t)(CANSAT_FRAME_LSM6DSV_VALID |
+                        CANSAT_FRAME_MLX90395_VALID));
+  TEST_ASSERT(telemetry.acc_z > 9.8f && telemetry.acc_z < 9.82f);
+  TEST_ASSERT(telemetry.mag_x_uT > 19.9f && telemetry.mag_x_uT < 20.1f);
+  TEST_ASSERT((telemetry.flags & CANSAT_PROTOCOL_FLAG_ARMED) == 0U);
+  TEST_ASSERT(fake_hal.regs[0x01] == 0x85U);
+
+  cansat_protocol_command_t command;
+  memset(&command, 0, sizeof(command));
+  command.seq = 100U;
+  command.id = CANSAT_PROTOCOL_CMD_PING;
+  run_command(&app, &command);
+  cansat_protocol_ack_t ack = last_ack();
+  TEST_ASSERT(fake_hal.last_tx_len == CANSAT_PROTOCOL_ACK_PACKET_LEN);
+  TEST_ASSERT(ack.seq == 100U);
+  TEST_ASSERT(ack.acked_cmd == CANSAT_PROTOCOL_CMD_PING);
+  TEST_ASSERT(ack.result == CANSAT_PROTOCOL_RESULT_OK);
+  TEST_ASSERT(ack.state == CANSAT_STATE_ASCENT);
+  TEST_ASSERT(ack.radio.frequency_hz == RADIO_DEFAULT_FREQUENCY_HZ);
+  TEST_ASSERT(fake_hal.regs[0x01] == 0x85U);
+
+  memset(&command, 0, sizeof(command));
+  command.seq = 101U;
+  command.id = CANSAT_PROTOCOL_CMD_SET_ARMED;
+  command.armed = 1U;
+  run_command(&app, &command);
+  ack = last_ack();
+  TEST_ASSERT(ack.result == CANSAT_PROTOCOL_RESULT_OK);
+  TEST_ASSERT((ack.flags & CANSAT_PROTOCOL_FLAG_ARMED) != 0U);
+  TEST_ASSERT(cansat_actuator_is_armed(&app.actuator) == 1U);
+
+  memset(&command, 0, sizeof(command));
+  command.seq = 102U;
+  command.id = CANSAT_PROTOCOL_CMD_DEPLOY_PARACHUTE;
+  run_command(&app, &command);
+  ack = last_ack();
+  TEST_ASSERT(ack.result == CANSAT_PROTOCOL_RESULT_OK);
+  TEST_ASSERT((ack.flags & CANSAT_PROTOCOL_FLAG_PARACHUTE_DEPLOYED) != 0U);
+  TEST_ASSERT(app.devices.servo1.enabled == 1U);
+  uint16_t pulse = 0U;
+  TEST_ASSERT(servo_get_pulse_us(&app.devices.servo1, &pulse) == 0);
+  TEST_ASSERT(pulse == app.devices.servo1.max_pulse_us);
+
+  memset(&command, 0, sizeof(command));
+  command.seq = 103U;
+  command.id = CANSAT_PROTOCOL_CMD_DEPLOY_FINS;
+  run_command(&app, &command);
+  ack = last_ack();
+  TEST_ASSERT(ack.result == CANSAT_PROTOCOL_RESULT_OK);
+  TEST_ASSERT((ack.flags & CANSAT_PROTOCOL_FLAG_FINS_DEPLOYED) != 0U);
+  TEST_ASSERT(app.devices.servo2.enabled == 1U);
+
+  memset(&command, 0, sizeof(command));
+  command.seq = 104U;
+  command.id = CANSAT_PROTOCOL_CMD_SET_ARMED;
+  command.armed = 0U;
+  run_command(&app, &command);
+  ack = last_ack();
+  TEST_ASSERT(ack.result == CANSAT_PROTOCOL_RESULT_OK);
+  TEST_ASSERT(ack.flags == 0U);
+  TEST_ASSERT(app.devices.servo1.enabled == 0U);
+  TEST_ASSERT(app.devices.servo2.enabled == 0U);
+
+  memset(&command, 0, sizeof(command));
+  command.seq = 105U;
+  command.id = CANSAT_PROTOCOL_CMD_DEPLOY_FINS;
+  run_command(&app, &command);
+  ack = last_ack();
+  TEST_ASSERT(ack.result == CANSAT_PROTOCOL_RESULT_UNARMED);
+  TEST_ASSERT(app.devices.servo2.enabled == 0U);
+
+  memset(&command, 0, sizeof(command));
+  command.seq = 106U;
+  command.id = 99U;
+  run_command(&app, &command);
+  ack = last_ack();
+  TEST_ASSERT(ack.acked_cmd == 99U);
+  TEST_ASSERT(ack.result == CANSAT_PROTOCOL_RESULT_INVALID);
+
+  memset(&command, 0, sizeof(command));
+  command.seq = 200U;
+  command.id = CANSAT_PROTOCOL_CMD_SET_RADIO;
+  command.frequency_hz = 433500000U;
+  command.power_dbm = 10U;
+  command.bandwidth_khz = 250U;
+  command.spreading_factor = 7U;
+  command.coding_rate_num = 4U;
+  command.coding_rate_den = 5U;
+  command.sync_word = 0x12U;
+  command.crc_on = 1U;
+  run_command(&app, &command);
+  ack = last_ack();
+  TEST_ASSERT(ack.result == CANSAT_PROTOCOL_RESULT_OK);
+  TEST_ASSERT(ack.radio.frequency_hz == 433500000U);
+  TEST_ASSERT(ack.radio.power_dbm == 10U);
+  TEST_ASSERT(ack.radio.bandwidth_khz == 250U);
+  TEST_ASSERT(ack.radio.spreading_factor == 7U);
+  TEST_ASSERT(ack.radio.sync_word == 0x12U);
+  TEST_ASSERT(ack.radio.crc_on == 1U);
+  TEST_ASSERT(app.devices.radio.frequency_hz == 433500000U);
+  uint32_t frf = (uint32_t)(((uint64_t)433500000U * 524288ULL) / 32000000ULL);
+  TEST_ASSERT(fake_hal.regs[0x06] == (uint8_t)(frf >> 16));
+  TEST_ASSERT(fake_hal.regs[0x07] == (uint8_t)(frf >> 8));
+  TEST_ASSERT(fake_hal.regs[0x08] == (uint8_t)frf);
+  TEST_ASSERT(fake_hal.regs[0x01] == 0x85U);
+
+  command.seq = 201U;
+  command.frequency_hz = 433000000U;
+  run_command(&app, &command);
+  ack = last_ack();
+  TEST_ASSERT(ack.result == CANSAT_PROTOCOL_RESULT_REJECTED);
+  TEST_ASSERT(ack.radio.frequency_hz == 433500000U);
+  TEST_ASSERT(app.devices.radio.frequency_hz == 433500000U);
+
+  command.seq = 202U;
+  command.frequency_hz = 433500000U;
+  command.power_dbm = 20U;
+  run_command(&app, &command);
+  ack = last_ack();
+  TEST_ASSERT(ack.result == CANSAT_PROTOCOL_RESULT_INVALID);
+  TEST_ASSERT(app.devices.radio.power_dbm == 10U);
   return 0;
 }

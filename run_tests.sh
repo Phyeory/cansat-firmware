@@ -42,6 +42,7 @@ if [ -n "$ARM_CC" ]; then
     firmware/App/Telemetry/src/cansat_event_log.c
     firmware/App/Telemetry/src/cansat_event_queue.c
     firmware/App/Telemetry/src/cansat_init_failure.c
+    firmware/App/Telemetry/src/cansat_protocol.c
     firmware/App/Telemetry/src/cansat_telemetry_format.c
     firmware/App/Telemetry/src/cansat_tx_queue.c
     firmware/Drivers/CanSat/src/bme688.c

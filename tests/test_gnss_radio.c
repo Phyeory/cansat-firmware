@@ -22,6 +22,19 @@ static double absolute(double value)
   return (value < 0.0) ? -value : value;
 }
 
+static int settings_equal(const radio_settings_t *a,
+                          const radio_settings_t *b)
+{
+  return (a->frequency_hz == b->frequency_hz) &&
+         (a->power_dbm == b->power_dbm) &&
+         (a->bandwidth_khz == b->bandwidth_khz) &&
+         (a->spreading_factor == b->spreading_factor) &&
+         (a->coding_rate_num == b->coding_rate_num) &&
+         (a->coding_rate_den == b->coding_rate_den) &&
+         (a->sync_word == b->sync_word) &&
+         (a->crc_on == b->crc_on);
+}
+
 int test_gnss_freshness(void)
 {
   max_m10s_t gnss;
@@ -215,5 +228,142 @@ int test_radio_check_config(void)
   radio.spi = &spi;
   radio.cs_port = NULL;
   TEST_ASSERT(radio_check_config(&radio) == -1);
+  return 0;
+}
+
+int test_radio_settings_and_receive(void)
+{
+  SPI_HandleTypeDef spi;
+  GPIO_TypeDef cs;
+  GPIO_TypeDef reset;
+  radio_t radio;
+  radio_settings_t settings;
+  radio_settings_t other;
+  memset(&spi, 0, sizeof(spi));
+  memset(&cs, 0, sizeof(cs));
+  memset(&reset, 0, sizeof(reset));
+  memset(&radio, 0, sizeof(radio));
+
+  radio_default_settings(NULL);
+  radio_default_settings(&settings);
+  TEST_ASSERT(settings.frequency_hz == RADIO_DEFAULT_FREQUENCY_HZ);
+  TEST_ASSERT(settings.power_dbm == RADIO_DEFAULT_POWER_DBM);
+  TEST_ASSERT(settings.bandwidth_khz == RADIO_BANDWIDTH_KHZ);
+  TEST_ASSERT(settings.spreading_factor == RADIO_SPREADING_FACTOR);
+  TEST_ASSERT(settings.coding_rate_num == RADIO_CODING_RATE_NUM);
+  TEST_ASSERT(settings.coding_rate_den == RADIO_CODING_RATE_DEN);
+  TEST_ASSERT(settings.sync_word == RADIO_SYNC_WORD_VALUE);
+  TEST_ASSERT(settings.crc_on == RADIO_CRC_ENABLED);
+
+  TEST_ASSERT(radio_settings_supported(NULL) == -1);
+  TEST_ASSERT(radio_settings_supported(&settings) == 0);
+  TEST_ASSERT(radio_settings_uk_legal(NULL) == 0);
+  TEST_ASSERT(radio_settings_uk_legal(&settings) == 1);
+  TEST_ASSERT(absolute((double)radio_airtime_ms(80U, &settings) - 71.808) < 0.05);
+  TEST_ASSERT(radio_airtime_ms(80U, NULL) < 0.0f);
+
+  other = settings;
+  other.bandwidth_khz = 200U;
+  TEST_ASSERT(radio_settings_supported(&other) == -1);
+  other = settings;
+  other.spreading_factor = 6U;
+  TEST_ASSERT(radio_settings_supported(&other) == -1);
+  other = settings;
+  other.spreading_factor = 13U;
+  TEST_ASSERT(radio_settings_supported(&other) == -1);
+  other = settings;
+  other.coding_rate_den = 9U;
+  TEST_ASSERT(radio_settings_supported(&other) == -1);
+  other = settings;
+  other.power_dbm = 18U;
+  TEST_ASSERT(radio_settings_supported(&other) == -1);
+
+  other = settings;
+  other.frequency_hz = RADIO_UK_MIN_FREQUENCY_HZ - 1U;
+  TEST_ASSERT(radio_settings_uk_legal(&other) == 0);
+  other.frequency_hz = RADIO_UK_MAX_FREQUENCY_HZ + 1U;
+  TEST_ASSERT(radio_settings_uk_legal(&other) == 0);
+  other = settings;
+  other.power_dbm = RADIO_UK_MAX_POWER_DBM + 1U;
+  TEST_ASSERT(radio_settings_uk_legal(&other) == 0);
+  other = settings;
+  other.spreading_factor = 9U;
+  other.bandwidth_khz = 125U;
+  TEST_ASSERT(radio_settings_supported(&other) == 0);
+  TEST_ASSERT(radio_settings_uk_legal(&other) == 0);
+  other.power_dbm = RADIO_UK_LOW_POWER_DBM;
+  TEST_ASSERT(radio_settings_uk_legal(&other) == 1);
+
+  TEST_ASSERT(radio_set_settings(NULL, &settings) == -1);
+  TEST_ASSERT(radio_set_settings(&radio, NULL) == -1);
+  TEST_ASSERT(radio_get_settings(NULL, &settings) == -1);
+  TEST_ASSERT(radio_init(&radio, &spi, &cs, 1U, &reset, 2U,
+                         RADIO_DEFAULT_FREQUENCY_HZ,
+                         RADIO_DEFAULT_POWER_DBM) == 0);
+  TEST_ASSERT(radio_get_settings(&radio, &other) == 0);
+  TEST_ASSERT(settings_equal(&settings, &other));
+  TEST_ASSERT(fake_hal.regs[0x1D] == RADIO_MODEM_CONFIG_1_VALUE);
+
+  radio_settings_t changed;
+  radio_default_settings(&changed);
+  changed.frequency_hz = 433500000U;
+  changed.power_dbm = 5U;
+  changed.bandwidth_khz = 125U;
+  changed.spreading_factor = 8U;
+  changed.coding_rate_den = 6U;
+  changed.sync_word = 0x34U;
+  changed.crc_on = 0U;
+  TEST_ASSERT(radio_set_settings(&radio, &changed) == 0);
+  TEST_ASSERT(radio_get_settings(&radio, &other) == 0);
+  TEST_ASSERT(settings_equal(&changed, &other));
+  TEST_ASSERT(fake_hal.regs[0x1D] == 0x74U);
+  TEST_ASSERT(fake_hal.regs[0x1E] == 0x80U);
+  TEST_ASSERT(fake_hal.regs[0x39] == 0x34U);
+  TEST_ASSERT(fake_hal.regs[0x09] == 0xF3U);
+  uint32_t frf = (uint32_t)(((uint64_t)changed.frequency_hz * 524288ULL) / 32000000ULL);
+  TEST_ASSERT(fake_hal.regs[0x06] == (uint8_t)(frf >> 16));
+  TEST_ASSERT(fake_hal.regs[0x07] == (uint8_t)(frf >> 8));
+  TEST_ASSERT(fake_hal.regs[0x08] == (uint8_t)frf);
+  TEST_ASSERT(radio_check_config(&radio) == 0);
+
+  TEST_ASSERT(radio_start_receive(NULL) == -1);
+  TEST_ASSERT(radio_start_receive(&radio) == 0);
+  TEST_ASSERT(fake_hal.regs[0x01] == 0x85U);
+  TEST_ASSERT(fake_hal.irq_flags == 0U);
+
+  uint8_t buffer[16];
+  uint16_t len = 99U;
+  const uint8_t payload[5] = {0xA5U, 0x01U, 0x02U, 0x03U, 0x5AU};
+  fake_hal_set_rx_packet(payload, 5U);
+  TEST_ASSERT(radio_receive(&radio, buffer, sizeof(buffer), &len) == 1);
+  TEST_ASSERT(len == 5U);
+  TEST_ASSERT(memcmp(buffer, payload, 5U) == 0);
+  TEST_ASSERT(fake_hal.irq_flags == 0U);
+  TEST_ASSERT(radio_receive(&radio, buffer, sizeof(buffer), &len) == 0);
+
+  fake_hal.irq_flags = 0x60U;
+  TEST_ASSERT(radio_receive(&radio, buffer, sizeof(buffer), &len) == -1);
+  TEST_ASSERT(len == 0U);
+  TEST_ASSERT(fake_hal.irq_flags == 0U);
+
+  fake_hal.irq_flags = 0x40U;
+  fake_hal.rx_packet_ready = 1U;
+  fake_hal.rx_packet_len = 5U;
+  TEST_ASSERT(radio_receive(&radio, buffer, 3U, &len) == -1);
+  TEST_ASSERT(fake_hal.irq_flags == 0U);
+  fake_hal.irq_flags = 0x40U;
+  fake_hal.rx_packet_ready = 1U;
+  fake_hal.rx_packet_len = 0U;
+  TEST_ASSERT(radio_receive(&radio, buffer, sizeof(buffer), &len) == -1);
+  TEST_ASSERT(fake_hal.irq_flags == 0U);
+
+  TEST_ASSERT(radio_receive(NULL, buffer, sizeof(buffer), &len) == -1);
+  TEST_ASSERT(radio_receive(&radio, NULL, sizeof(buffer), &len) == -1);
+  TEST_ASSERT(radio_receive(&radio, buffer, sizeof(buffer), NULL) == -1);
+  TEST_ASSERT(radio_receive(&radio, buffer, 0U, &len) == -1);
+  TEST_ASSERT(radio_receive(&radio, buffer, 256U, &len) == -1);
+  radio.spi = NULL;
+  TEST_ASSERT(radio_start_receive(&radio) == -1);
+  TEST_ASSERT(radio_set_settings(&radio, &changed) == -1);
   return 0;
 }
