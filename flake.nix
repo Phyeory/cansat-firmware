@@ -1,43 +1,43 @@
 {
-  description = "Celestium CanSat — firmware, ML training, analysis, ground station (per-component Nix dev shells + sandboxed checks)";
+  description = "Celestium CanSat — firmware, ML training, analysis, ground station (per-component Nix dev shells + sandboxed checks; pinned to original versions)";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    # Original system channel (2026-07-23, rev e2587ca): Python 3.14.6,
+    # gcc 15.3.0, gnu make 4.4.1.
+    nixpkgs-orig.url = "github:NixOS/nixpkgs/e2587caef70cea85dd97d7daab492899902dbf5d";
   };
 
-  outputs = { self, nixpkgs }:
+  outputs = { self, nixpkgs, nixpkgs-orig }:
     let
       systems = [ "aarch64-linux" "x86_64-linux" "aarch64-darwin" "x86_64-darwin" ];
       forAllSystems = nixpkgs.lib.genAttrs systems;
 
       # The C firmware/tests need the host compiler and the ARM cross
       # compiler (syntax check).  The Python parts each get their own
-      # minimal package set so the components stay independently contained:
+      # minimal, version-pinned package set so the components stay
+      # independently contained:
       #   nix develop .#firmware        host C tests + ARM syntax check
       #   nix develop .#analysis        numpy/pandas/matplotlib/pytest
-          #   nix develop .#ground_station  curses TUI + pyserial + pytest
+      #   nix develop .#ground_station  curses TUI + pyserial + pytest
       #   nix develop .#ML_training     numpy/pandas/scikit-learn/joblib
       #   nix develop                   everything (convenience shell)
-      # Every shell is a pure Nix environment built by the sandboxed Nix
-      # builder — no pip, no venvs.  `nix build .#checks.aarch64-linux.<name>`
-      # replays each suite inside that same build-time containment.
+      # pinned-python.nix pins every wheel to the exact version the old
+      # .venv had (numpy 2.6.0, pandas 3.1.2, matplotlib 3.11.2,
+      # pytest 9.2.0, ...) and builds them through Nix's wheel builder on
+      # Python 3.14.6 from the original channel.  No pip, no venvs.
       mkForSystem = system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
+          origPkgs = nixpkgs-orig.legacyPackages.${system};
           inherit (pkgs) stdenv;
 
-          pyAnalysis = pkgs.python314.withPackages (ps: with ps; [
-            numpy pandas matplotlib pytest
-          ]);
-          pyGround = pkgs.python314.withPackages (ps: with ps; [
-            pytest pyserial
-          ]);
-          pyML = pkgs.python314.withPackages (ps: with ps; [
-            numpy pandas scikit-learn joblib
-          ]);
-          pyAll = pkgs.python314.withPackages (ps: with ps; [
-            numpy pandas matplotlib pytest pyserial scikit-learn joblib
-          ]);
+          mkPy = names: import ./pinned-python.nix { pkgs = origPkgs; inherit names; };
+
+          pyAnalysis = mkPy [ "numpy" "pandas" "matplotlib" "pytest" ];
+          pyGround = mkPy [ "pytest" "pyserial" ];
+          pyML = mkPy [ "numpy" "pandas" "scikit-learn" "joblib" "scipy" "threadpoolctl" ];
+          pyAll = mkPy null;
 
           # Source tree without build artefacts (tests/build, __pycache__,
           # .venv if it still exists).  Checks run against this copy, so
@@ -58,7 +58,7 @@
           };
 
           firmwareCheck = pkgs.runCommand "cansat-firmware-host-tests" {
-            nativeBuildInputs = [ pkgs.gnumake pkgs.gcc ];
+            nativeBuildInputs = [ origPkgs.gnumake origPkgs.gcc ];
           } ''
             export CC=gcc
             cp -r ${src}/. .
@@ -141,7 +141,7 @@
           devShells.default = pkgs.mkShell {
             name = "cansat-all";
             packages = [
-              pkgs.gnumake pkgs.gcc pkgs.gcc-arm-embedded pyAll
+              origPkgs.gnumake origPkgs.gcc pkgs.gcc-arm-embedded pyAll
             ];
             shellHook = ''
               export CANSAT_IN_NIX=1
@@ -153,7 +153,7 @@
 
           devShells.firmware = pkgs.mkShell {
             name = "cansat-firmware";
-            packages = [ pkgs.gnumake pkgs.gcc pkgs.gcc-arm-embedded ];
+            packages = [ origPkgs.gnumake origPkgs.gcc pkgs.gcc-arm-embedded ];
             shellHook = ''
               export CANSAT_IN_NIX=1
               export ARM_CC="$(command -v arm-none-eabi-gcc)"
