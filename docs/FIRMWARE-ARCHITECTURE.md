@@ -27,6 +27,10 @@ firmware/
 │   ├── Common/                      # Shared frame, status, and application types
 │   ├── FlightStateMachine/          # Flight phases, transitions, decisions
 │   └── Telemetry/                   # Packet/schema encoding and decoding
+├── Makefile                         # GCC firmware build (non-Nix build_firmware.sh / Nix build_firmware_nix.sh)
+├── startup_stm32g491xx_gcc.s        # GNU startup file + vector table
+├── stm32g491xx_flash.ld             # GCC linker script (flash 0x08000000)
+├── syscalls.c                       # Minimal newlib syscall stubs
 └── EWARM/                           # IAR project/startup/linker files
 
 tests/                               # Host C unit tests and Python analysis tests
@@ -35,7 +39,7 @@ run_tests.sh                         # Runs all host checks (C, pytest, ARM synt
 ground_station/                      # Host-side receiver/decoder/TUI (Python, see GROUND-STATION.md)
 ```
 
-The exact build-system file list may differ by toolchain. Any new C source files must be added to the active build configuration (currently the repository includes an IAR EWARM project).
+The firmware can be built with either toolchain: IAR EWARM uses `EWARM/CansatMX.ewp`; GCC uses `firmware/Makefile`. From the repository root, use `./build_firmware.sh` with a system `arm-none-eabi-gcc`/`make` (install via `./setup_toolchain.sh --install`) or `./build_firmware_nix.sh` for the Nix firmware shell; both output `firmware/build/cansat.bin/.hex/.elf`. Flash over USB DFU with `./flash_firmware.sh` (non-Nix, system `dfu-util`) or `./flash_firmware_nix.sh` (Nix). Any new C source files must be added to the active build configuration (`APP_SRCS`/`DRIVER_SRCS` wildcards cover `App/` and `Drivers/CanSat/`; HAL files are listed explicitly in `firmware/Makefile`, and the IAR project lists files explicitly).
 
 ## Responsibilities
 

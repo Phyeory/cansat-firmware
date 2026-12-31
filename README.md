@@ -25,6 +25,48 @@ full-screen terminal UI for live flights and remote control; see
 **Offline pipeline:** [`analysis/`](analysis/) processes recorded logs after
 recovery.
 
+## Build and flash firmware (GCC)
+
+The firmware can be built without IAR using the free `arm-none-eabi-gcc`
+toolchain. There are two separate script sets:
+
+**Non-Nix** (uses `arm-none-eabi-gcc`, `make` and `dfu-util` from `PATH`):
+
+```bash
+./setup_toolchain.sh --check    # show what is installed/missing
+./setup_toolchain.sh --print    # print install command for this OS
+./setup_toolchain.sh --install  # install the toolchain
+./build_firmware.sh             # -> firmware/build/cansat.bin, .hex, .elf
+./build_firmware.sh clean       # remove firmware/build
+./flash_firmware.sh             # flash cansat.bin over USB DFU
+```
+
+`setup_toolchain.sh` detects Debian/Ubuntu, Fedora/RHEL, Arch, openSUSE,
+Alpine and macOS/Homebrew; for other systems it prints the Arm GNU Toolchain
+download link.
+
+**Nix** (uses `nix develop .#firmware` and `nix shell nixpkgs#dfu-util`):
+
+```bash
+./build_firmware_nix.sh         # -> firmware/build/cansat.bin, .hex, .elf
+./build_firmware_nix.sh clean   # remove firmware/build
+./flash_firmware_nix.sh         # flash cansat.bin over USB DFU
+```
+
+The build uses `firmware/Makefile`, the GNU startup file
+`firmware/startup_stm32g491xx_gcc.s`, the linker script
+`firmware/stm32g491xx_flash.ld` and minimal newlib stubs in
+`firmware/syscalls.c`. It links the application at `0x08000000` (the same
+layout as the IAR project) and currently uses about 71 KB of flash and
+16 KB of RAM. Inside a Nix shell you can also run `make -C firmware` directly.
+
+To flash over USB: set `BOOT0` high, press reset, connect the USB cable, then
+run `./flash_firmware.sh` or `./flash_firmware_nix.sh` (`dfu-util -a 0 -s
+0x08000000:leave -D firmware/build/cansat.bin`). Set `BOOT0` back low and
+reset to run the firmware. The Bosch BSEC library is optional and not part of
+the default GCC build; without it the gas pipeline falls back to Bosch's
+heater profile, the same as the IAR project.
+
 ## What was removed (online code)
 
 Deleted from this repository (recoverable from git history):

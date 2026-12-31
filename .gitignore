@@ -29,3 +29,6 @@ firmware/Drivers/CanSat/third_party/bsec2/lib/
 .result
 result
 result-*
+
+# GCC firmware build output
+firmware/build/
