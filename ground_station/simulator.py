@@ -8,11 +8,13 @@ import time
 from typing import Callable
 
 from .protocol import (
+    CMD_DEBUG,
     CMD_DEPLOY_FINS,
     CMD_DEPLOY_PARACHUTE,
     CMD_PING,
     CMD_SET_ARMED,
     CMD_SET_RADIO,
+    DEBUG_DEVICE_IDS,
     FLAG_ARMED,
     FLAG_FINS_DEPLOYED,
     FLAG_GAS_VALID,
@@ -33,6 +35,7 @@ from .protocol import (
     STATE_LANDING,
     Ack,
     Command,
+    DebugResult,
     ProtocolError,
     Telemetry,
     decode_command,
@@ -86,6 +89,7 @@ class CanSatSimulator:
         self.armed = False
         self.parachute_deployed = False
         self.fins_deployed = False
+        self._pending: list[bytes] = []
 
     @property
     def description(self) -> str:
@@ -308,6 +312,18 @@ class CanSatSimulator:
             else:
                 result = RESULT_OK
                 reported = requested
+        elif command.command_id == CMD_DEBUG:
+            result = RESULT_OK
+            ok_mask = 0
+            for device in DEBUG_DEVICE_IDS:
+                ok_mask |= 1 << (device - 1)
+            self._pending.append(
+                DebugResult(
+                    seq=command.seq,
+                    t_ms=int(round(elapsed * 1000.0)),
+                    ok_mask=ok_mask,
+                ).encode()
+            )
 
         ack = Ack(
             seq=command.seq,
@@ -321,6 +337,12 @@ class CanSatSimulator:
         if result == RESULT_OK and reported is not None:
             self.radio = reported
         return ack.encode()
+
+    def take_pending(self) -> list[bytes]:
+        """Packets queued by the last command after its ACK (DEBUG result)."""
+        pending = self._pending
+        self._pending = []
+        return pending
 
 
 class SimulatedTransport:
@@ -358,6 +380,8 @@ class SimulatedTransport:
         reply = self.simulator.receive(payload, now)
         if reply is not None:
             self._queue.append(ReceivedPayload(reply, {}))
+        for followup in self.simulator.take_pending():
+            self._queue.append(ReceivedPayload(followup, {}))
 
     def poll(self) -> list[ReceivedPayload]:
         if not self._opened:

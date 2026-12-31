@@ -33,6 +33,20 @@ typedef struct
   uint32_t spi_calls;
   uint32_t gpio_writes;
   uint32_t delay_calls;
+  uint32_t pcd_start_calls;
+  uint32_t pcd_pma_calls;
+  uint32_t pcd_open_calls;
+  uint32_t pcd_tx_calls;
+  uint32_t pcd_rx_calls;
+  uint32_t pcd_stall_calls;
+  uint32_t pcd_address;
+  uint8_t pcd_last_tx_ep;
+  uint8_t pcd_last_tx[512];
+  uint16_t pcd_last_tx_len;
+  uint8_t pcd_last_rx_ep;
+  uint8_t *pcd_last_rx_buffer;
+  uint16_t pcd_last_rx_len;
+  uint32_t pcd_rx_count;
 } fake_hal_state_t;
 
 typedef struct

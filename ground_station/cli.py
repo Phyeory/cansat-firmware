@@ -18,21 +18,26 @@ def build_parser() -> argparse.ArgumentParser:
         prog="python -m ground_station",
         description=(
             "Celestium CanSat ground station: receives binary telemetry from a "
-            "serial LoRa receiver or the built-in simulator and runs a full-screen "
-            "terminal UI with live plots, GNSS tracking, remote control and "
-            "UK-legal radio settings."
+            "serial LoRa receiver, a direct USB CDC serial link or the built-in "
+            "simulator and runs a full-screen terminal UI with live plots, GNSS "
+            "tracking, remote control and UK-legal radio settings."
         ),
     )
     parser.add_argument(
         "port",
         nargs="?",
         metavar="PORT",
-        help="serial port of the LoRa receiver (default: first detected port)",
+        help="serial port of the LoRa receiver or USB CDC link (default: detected)",
     )
     parser.add_argument(
         "--sim",
         action="store_true",
         help="run the built-in simulated flight instead of a serial receiver",
+    )
+    parser.add_argument(
+        "--usb",
+        action="store_true",
+        help="talk directly to the CanSat over its USB CDC serial port",
     )
     parser.add_argument(
         "--baud",
@@ -48,14 +53,17 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _auto_port() -> str:
+def _auto_port(usb: bool = False) -> str:
     ports = list_serial_ports()
     if not ports:
         raise RuntimeError(
-            "no serial ports found; connect the LoRa receiver or pass --sim"
+            "no serial ports found; connect the LoRa receiver or the CanSat USB "
+            "port, or pass --sim"
         )
+    preferred = ("ttyACM", "usb") if usb else ("ttyUSB", "ttyACM", "usb")
     for device, description in ports:
-        if "ttyUSB" in device or "ttyACM" in device or "usb" in description.lower():
+        text = f"{device} {description}".lower()
+        if any(token.lower() in text for token in preferred):
             return device
     return ports[0][0]
 
@@ -64,9 +72,14 @@ def _make_transport(args: argparse.Namespace):
     if args.sim:
         if args.port:
             raise ValueError("PORT cannot be combined with --sim")
+        if args.usb:
+            raise ValueError("--usb cannot be combined with --sim")
         return SimulatedTransport(CanSatSimulator())
+    if args.usb:
+        port = args.port or _auto_port(usb=True)
+        return SerialTransport(port, args.baud, link="usb")
     port = args.port or _auto_port()
-    return SerialTransport(port, args.baud)
+    return SerialTransport(port, args.baud, link="radio")
 
 
 def main(argv: list[str] | None = None) -> int:

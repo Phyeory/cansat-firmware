@@ -13,6 +13,7 @@ from .protocol import (
     MAGIC,
     MSG_ACK,
     MSG_COMMAND,
+    MSG_DEBUG,
     MSG_TELEMETRY,
     VERSION,
     ProtocolError,
@@ -134,7 +135,7 @@ class StreamDecoder:
                 payload_len = buf[8]
                 if (
                     version != VERSION
-                    or msg_type not in (MSG_TELEMETRY, MSG_COMMAND, MSG_ACK)
+                    or msg_type not in (MSG_TELEMETRY, MSG_COMMAND, MSG_ACK, MSG_DEBUG)
                     or payload_len > MAX_PAYLOAD_LEN
                 ):
                     self._resync(buf)
@@ -221,19 +222,30 @@ def list_serial_ports() -> list[tuple[str, str]]:
 
 
 class SerialTransport:
-    """Read/write LoRa payloads through a serial-attached receiver bridge."""
+    """Read/write protocol payloads over one serial port.
+
+    ``link="radio"`` talks to a serial-attached LoRa receiver bridge (the
+    bridge may frame packets as raw binary, hex lines or JSON events, so
+    framing is auto-detected). ``link="usb"`` talks directly to the CanSat's
+    USB CDC virtual serial port, which carries the same binary packets with
+    no bridge framing.
+    """
 
     def __init__(
         self,
         port: str,
         baudrate: int = 115200,
         *,
+        link: str = "radio",
         hex_framing: bool | None = None,
         reconnect_delay_s: float = 2.0,
     ) -> None:
+        if link not in ("radio", "usb"):
+            raise ValueError("link must be 'radio' or 'usb'")
         self.port = port
         self.baudrate = baudrate
-        self.hex_framing = hex_framing
+        self.link = link
+        self.hex_framing = False if link == "usb" else hex_framing
         self.reconnect_delay_s = reconnect_delay_s
         self._serial: Any = None
         self._decoder = StreamDecoder()
@@ -242,6 +254,8 @@ class SerialTransport:
 
     @property
     def description(self) -> str:
+        if self.link == "usb":
+            return f"USB serial {self.port} (raw binary)"
         if self.hex_framing is True:
             mode = "hex lines"
         elif self.hex_framing is False:
@@ -294,9 +308,12 @@ class SerialTransport:
         if self._serial is None:
             raise RuntimeError(f"serial port {self.port} is not open: {self.last_error}")
         use_hex = (
-            self.hex_framing
-            if self.hex_framing is not None
-            else self._decoder.hex_lines > 0
+            self.link == "radio"
+            and (
+                self.hex_framing
+                if self.hex_framing is not None
+                else self._decoder.hex_lines > 0
+            )
         )
         if use_hex:
             data = bytes(payload).hex().encode("ascii") + b"\n"

@@ -28,18 +28,22 @@ MAX_PACKET = 255
 TELEMETRY_PAYLOAD = 69
 ACK_PAYLOAD = 20
 COMMAND_MAX_PAYLOAD = 13
+DEBUG_PAYLOAD = 6
 TELEMETRY_PACKET_LEN = HEADER_SIZE + TELEMETRY_PAYLOAD + CRC_SIZE
 ACK_PACKET_LEN = HEADER_SIZE + ACK_PAYLOAD + CRC_SIZE
+DEBUG_PACKET_LEN = HEADER_SIZE + DEBUG_PAYLOAD + CRC_SIZE
 
 MSG_TELEMETRY = 1
 MSG_COMMAND = 2
 MSG_ACK = 3
+MSG_DEBUG = 4
 
 CMD_PING = 1
 CMD_SET_ARMED = 2
 CMD_DEPLOY_PARACHUTE = 3
 CMD_DEPLOY_FINS = 4
 CMD_SET_RADIO = 5
+CMD_DEBUG = 6
 
 RESULT_OK = 0
 RESULT_FAILED = 1
@@ -66,13 +70,19 @@ STATE_DESCENT = 2
 STATE_LANDING = 3
 
 STATE_NAMES = ("INIT", "ASCENT", "DESCENT", "LANDING")
-MESSAGE_TYPE_NAMES = {MSG_TELEMETRY: "TELEMETRY", MSG_COMMAND: "COMMAND", MSG_ACK: "ACK"}
+MESSAGE_TYPE_NAMES = {
+    MSG_TELEMETRY: "TELEMETRY",
+    MSG_COMMAND: "COMMAND",
+    MSG_ACK: "ACK",
+    MSG_DEBUG: "DEBUG",
+}
 COMMAND_NAMES = {
     CMD_PING: "PING",
     CMD_SET_ARMED: "SET_ARMED",
     CMD_DEPLOY_PARACHUTE: "DEPLOY_PARACHUTE",
     CMD_DEPLOY_FINS: "DEPLOY_FINS",
     CMD_SET_RADIO: "SET_RADIO",
+    CMD_DEBUG: "DEBUG",
 }
 RESULT_NAMES = {
     RESULT_OK: "OK",
@@ -115,6 +125,8 @@ EVENT_DEVICE_NAMES = {
     14: "CSV_LOG",
     15: "TELEMETRY",
 }
+# Hardware devices pinged by the DEBUG command; bit (id - 1) is OK.
+DEBUG_DEVICE_IDS = tuple(range(1, 11))
 
 
 class ProtocolError(ValueError):
@@ -571,6 +583,61 @@ def decode_ack(data: bytes) -> Ack:
 
 
 @dataclass
+class DebugResult:
+    """Per-device result of one DEBUG hardware ping."""
+
+    seq: int = 0
+    t_ms: int = 0
+    ok_mask: int = 0
+
+    @property
+    def devices(self) -> dict[str, bool]:
+        return {
+            EVENT_DEVICE_NAMES[device]: bool(self.ok_mask & (1 << (device - 1)))
+            for device in DEBUG_DEVICE_IDS
+        }
+
+    @property
+    def all_ok(self) -> bool:
+        return all(self.devices.values())
+
+    def encode(self) -> bytes:
+        payload = struct.pack(
+            "<IH", self.t_ms & 0xFFFFFFFF, self.ok_mask & 0xFFFF
+        )
+        return encode_packet(MSG_DEBUG, self.seq, payload)
+
+    def to_dict(self) -> dict[str, Any]:
+        devices = self.devices
+        return {
+            "seq": self.seq,
+            "t_ms": self.t_ms,
+            "ok_mask": self.ok_mask,
+            "all_ok": self.all_ok,
+            "ok_count": sum(1 for ok in devices.values() if ok),
+            "total": len(devices),
+            "devices": [
+                {
+                    "id": device,
+                    "name": EVENT_DEVICE_NAMES[device],
+                    "ok": devices[EVENT_DEVICE_NAMES[device]],
+                }
+                for device in DEBUG_DEVICE_IDS
+            ],
+        }
+
+
+def decode_debug(data: bytes) -> DebugResult:
+    packet = decode_packet(data)
+    if packet.msg_type != MSG_DEBUG:
+        raise ProtocolError("not a DEBUG packet")
+    if len(packet.payload) != DEBUG_PAYLOAD:
+        raise ProtocolError("bad DEBUG payload length")
+    t_ms, ok_mask = struct.unpack_from("<IH", packet.payload, 0)
+    return DebugResult(seq=packet.seq, t_ms=t_ms, ok_mask=ok_mask)
+
+
+@dataclass
 class TelemetryEvent:
     t_ms: int
     type: int
@@ -623,8 +690,8 @@ def parse_event(payload: bytes | str) -> TelemetryEvent:
 
 def classify_payload(
     payload: bytes,
-) -> tuple[str, Telemetry | Ack | Command | TelemetryEvent]:
-    """Decode one LoRa payload and report its kind."""
+) -> tuple[str, Telemetry | Ack | Command | TelemetryEvent | DebugResult]:
+    """Decode one link payload and report its kind."""
     raw = bytes(payload)
     if raw.startswith(MAGIC):
         packet = decode_packet(raw)
@@ -634,6 +701,8 @@ def classify_payload(
             return "ack", decode_ack(raw)
         if packet.msg_type == MSG_COMMAND:
             return "command", decode_command(raw)
+        if packet.msg_type == MSG_DEBUG:
+            return "debug", decode_debug(raw)
         raise ProtocolError(f"unknown message type {packet.msg_type}")
     text = raw.strip()
     if text.startswith(b"{"):

@@ -31,15 +31,19 @@ from ground_station import (  # noqa: E402
 from ground_station.tui import Glyphs, Theme  # noqa: E402
 from ground_station import protocol  # noqa: E402
 from ground_station.protocol import (  # noqa: E402
+    CMD_DEBUG,
     CMD_DEPLOY_FINS,
     CMD_DEPLOY_PARACHUTE,
     CMD_PING,
     CMD_SET_ARMED,
     CMD_SET_RADIO,
+    DEBUG_DEVICE_IDS,
+    DEBUG_PACKET_LEN,
     FLAG_ARMED,
     FLAG_FINS_DEPLOYED,
     FLAG_GAS_VALID,
     FLAG_PARACHUTE_DEPLOYED,
+    MSG_DEBUG,
     RESULT_INVALID,
     RESULT_OK,
     RESULT_REJECTED,
@@ -50,10 +54,13 @@ from ground_station.protocol import (  # noqa: E402
     STATE_LANDING,
     Ack,
     Command,
+    DebugResult,
     ProtocolError,
     Telemetry,
+    classify_payload,
     decode_ack,
     decode_command,
+    decode_debug,
     decode_packet,
     decode_telemetry,
     encode_packet,
@@ -1090,3 +1097,146 @@ def test_tui_logs_scroll_and_quit():
         assert app.handle_key(ord("q")) is False
     finally:
         station.stop()
+
+
+def test_debug_protocol_and_simulator():
+    all_mask = 0
+    for device in DEBUG_DEVICE_IDS:
+        all_mask |= 1 << (device - 1)
+    result = DebugResult(seq=21, t_ms=1234, ok_mask=all_mask ^ (1 << 5))
+    packet = result.encode()
+    assert len(packet) == DEBUG_PACKET_LEN == 17
+    assert packet[3] == MSG_DEBUG
+    decoded = decode_debug(packet)
+    assert decoded.seq == 21 and decoded.t_ms == 1234
+    assert decoded.ok_mask == result.ok_mask
+    assert decoded.devices["BMP581"] is True
+    assert decoded.devices["GNSS"] is False
+    assert decoded.all_ok is False
+    row = decoded.to_dict()
+    assert row["ok_count"] == len(DEBUG_DEVICE_IDS) - 1
+    assert row["devices"][0]["name"] == "BME688"
+    assert row["devices"][0]["ok"] is True
+    assert [device["id"] for device in row["devices"]] == list(DEBUG_DEVICE_IDS)
+
+    kind, obj = classify_payload(packet)
+    assert kind == "debug" and isinstance(obj, DebugResult)
+    decoder = StreamDecoder()
+    out = decoder.feed(packet)
+    assert len(out) == 1 and out[0].data == packet
+    bad = bytearray(packet)
+    bad[-1] ^= 0x01
+    assert decoder.feed(bytes(bad)) == []
+    with pytest.raises(ProtocolError):
+        decode_debug(Telemetry(seq=1).encode())
+    with pytest.raises(ProtocolError):
+        decode_packet(encode_packet(MSG_DEBUG, 1, b"\x00" * 5))
+        decode_debug(encode_packet(MSG_DEBUG, 1, b"\x00" * 5))
+
+    sim = make_sim()
+    sim.start(10.0)
+    reply = sim.receive(Command(seq=7, command_id=CMD_DEBUG).encode(), 10.0)
+    assert reply is not None
+    ack = decode_ack(reply)
+    assert ack.result == RESULT_OK and ack.acked_cmd == CMD_DEBUG
+    pending = sim.take_pending()
+    assert len(pending) == 1
+    debug = decode_debug(pending[0])
+    assert debug.seq == 7
+    assert debug.all_ok is True
+    assert sim.take_pending() == []
+
+
+def test_station_debug_command_and_tui_tab():
+    station = GroundStation(
+        SimulatedTransport(make_sim()), command_timeout=0.5, handshake_interval=0.15
+    )
+    station.start()
+    try:
+        wait_until(lambda: station.status()["link"]["state"] == "connected")
+        assert station.debug_status()["latest"] is None
+        outcome = station.debug()
+        assert outcome.ok and outcome.ack is not None
+        wait_until(lambda: station.debug_status()["latest"] is not None)
+        latest = station.debug_status()["latest"]
+        assert latest["all_ok"] is True
+        assert latest["seq"] == outcome.seq
+        assert len(latest["devices"]) == len(DEBUG_DEVICE_IDS)
+
+        # Inject a failing result to check how the tab shows [FAIL].
+        failing_mask = 0
+        for device in DEBUG_DEVICE_IDS:
+            if device != 6:
+                failing_mask |= 1 << (device - 1)
+        assert station.handle_payload(
+            DebugResult(seq=99, t_ms=500, ok_mask=failing_mask).encode()
+        ) == "debug"
+        assert station.debug_status()["runs"] == 2
+        broken = station.debug_status()["latest"]
+        assert broken["all_ok"] is False
+        assert {d["name"]: d["ok"] for d in broken["devices"]}["GNSS"] is False
+
+        app = TuiApp(station, unicode=True)
+        app.poll()
+        term = FakeTerminal(120, 36)
+        app.render(term)
+        assert "6 Debug" in term.text()
+
+        app.handle_key(ord("6"))
+        assert app.tab == 5
+        pump_until(app, lambda: not app.busy)
+        app.poll()
+        assert app.debug_info is not None
+        app.render(term)
+        text = term.text()
+        assert "Debug results" in text
+        assert "[OK]" in text and "[FAIL]" in text
+        assert "GNSS" in text and "BMP581" in text
+        assert "2 runs" in text or "3 runs" in text
+
+        # r reruns the hardware ping through the same command path.
+        runs_before = app.debug_info["runs"]
+        app.handle_key(ord("r"))
+        pump_until(app, lambda: not app.busy)
+        pump_until(app, lambda: app.debug_info["runs"] > runs_before)
+        assert "DEBUG OK" in app.last_command[0], app.last_command
+    finally:
+        station.stop()
+
+
+def test_usb_serial_transport_and_cli():
+    transport = SerialTransport("/dev/ttyACM0", link="usb")
+    assert transport.link == "usb"
+    assert transport.hex_framing is False
+    assert "USB serial" in transport.description
+    with pytest.raises(ValueError):
+        SerialTransport("/dev/ttyFAKE", link="wifi")
+
+    sent: list[bytes] = []
+
+    class FakeSerial:
+        def write(self, data: bytes) -> None:
+            sent.append(bytes(data))
+
+        def flush(self) -> None:
+            pass
+
+    transport._serial = FakeSerial()
+    # Even after hex-line input is seen, USB CDC sends raw protocol bytes.
+    decoder = StreamDecoder()
+    decoder.feed(GOLDEN_PING.hex().encode() + b"\n")
+    transport._decoder = decoder
+    transport.send(b"\x43\x53\x01")
+    assert sent[-1] == b"\x43\x53\x01"
+
+    from ground_station.cli import _make_transport, build_parser
+
+    parser = build_parser()
+    args = parser.parse_args(["--usb", "/dev/ttyACM0"])
+    built = _make_transport(args)
+    assert isinstance(built, SerialTransport)
+    assert built.link == "usb" and built.port == "/dev/ttyACM0"
+    sim_args = parser.parse_args(["--sim"])
+    assert isinstance(_make_transport(sim_args), SimulatedTransport)
+    with pytest.raises(ValueError):
+        _make_transport(parser.parse_args(["--sim", "--usb"]))

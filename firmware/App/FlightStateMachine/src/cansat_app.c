@@ -1,6 +1,7 @@
 #include "cansat_app.h"
 #include "cansat_state.h"
 
+#include "cansat_hardware_checks.h"
 #include "cansat_init_failure.h"
 #include "cansat_protocol.h"
 #include "cansat_telemetry_format.h"
@@ -41,7 +42,7 @@ static int transmit_packet(cansat_app_t *app,
                            const uint8_t *data,
                            uint16_t len)
 {
-  if (radio_send(&app->devices.radio, data, len) != 0)
+  if (cansat_link_send(&app->link, data, len) != 0)
   {
     (void)cansat_log_sd_event(&app->sd_log,
                               CANSAT_TELEMETRY_RUNTIME_FAILURE,
@@ -133,6 +134,76 @@ static void apply_radio_settings(cansat_app_t *app,
   }
 }
 
+static uint16_t debug_ok_mask(const cansat_hardware_check_t *checks)
+{
+  uint16_t mask = 0U;
+
+  if (checks == NULL)
+  {
+    return 0U;
+  }
+  if (checks->bme688_ok != 0U)
+  {
+    mask |= (uint16_t)(1U << (CANSAT_DEVICE_BME688 - 1U));
+  }
+  if (checks->bmp581_ok != 0U)
+  {
+    mask |= (uint16_t)(1U << (CANSAT_DEVICE_BMP581 - 1U));
+  }
+  if (checks->lsm6dsv_ok != 0U)
+  {
+    mask |= (uint16_t)(1U << (CANSAT_DEVICE_LSM6DSV - 1U));
+  }
+  if (checks->mlx90395_ok != 0U)
+  {
+    mask |= (uint16_t)(1U << (CANSAT_DEVICE_MLX90395 - 1U));
+  }
+  if (checks->sht45_ok != 0U)
+  {
+    mask |= (uint16_t)(1U << (CANSAT_DEVICE_SHT45 - 1U));
+  }
+  if (checks->gnss_ok != 0U)
+  {
+    mask |= (uint16_t)(1U << (CANSAT_DEVICE_GNSS - 1U));
+  }
+  if (checks->sd_readback_ok != 0U)
+  {
+    mask |= (uint16_t)(1U << (CANSAT_DEVICE_SDCARD - 1U));
+  }
+  if (checks->radio_ok != 0U)
+  {
+    mask |= (uint16_t)(1U << (CANSAT_DEVICE_RADIO - 1U));
+  }
+  if (checks->servo1_ok != 0U)
+  {
+    mask |= (uint16_t)(1U << (CANSAT_DEVICE_SERVO1 - 1U));
+  }
+  if (checks->servo2_ok != 0U)
+  {
+    mask |= (uint16_t)(1U << (CANSAT_DEVICE_SERVO2 - 1U));
+  }
+  return mask;
+}
+
+static void send_debug_result(cansat_app_t *app, uint32_t seq)
+{
+  cansat_hardware_check_t checks;
+  memset(&checks, 0, sizeof(checks));
+  (void)cansat_hardware_checks_run(&app->devices, &checks);
+
+  uint8_t packet[CANSAT_PROTOCOL_DEBUG_PACKET_LEN];
+  uint16_t len = 0U;
+  if (cansat_protocol_encode_debug(seq,
+                                   HAL_GetTick(),
+                                   debug_ok_mask(&checks),
+                                   packet,
+                                   (uint16_t)sizeof(packet),
+                                   &len) == 0)
+  {
+    (void)transmit_packet(app, packet, len);
+  }
+}
+
 static int handle_command(cansat_app_t *app,
                           const cansat_protocol_command_t *command)
 {
@@ -141,11 +212,17 @@ static int handle_command(cansat_app_t *app,
   memset(&requested, 0, sizeof(requested));
   const radio_settings_t *reported = NULL;
   uint8_t apply_after_ack = 0U;
+  uint8_t run_debug = 0U;
 
   switch (command->id)
   {
   case CANSAT_PROTOCOL_CMD_PING:
     result = CANSAT_PROTOCOL_RESULT_OK;
+    break;
+
+  case CANSAT_PROTOCOL_CMD_DEBUG:
+    result = CANSAT_PROTOCOL_RESULT_OK;
+    run_debug = 1U;
     break;
 
   case CANSAT_PROTOCOL_CMD_SET_ARMED:
@@ -225,28 +302,32 @@ static int handle_command(cansat_app_t *app,
   {
     apply_radio_settings(app, &requested);
   }
+  if (run_debug != 0U)
+  {
+    send_debug_result(app, command->seq);
+  }
   return ack_attempted;
 }
 
-static void service_radio(cansat_app_t *app)
+static void service_link(cansat_app_t *app)
 {
-  if ((app == NULL) || (app->init_status.radio != 0))
+  if ((app == NULL) || (app->link.count == 0U))
   {
     return;
   }
 
-  uint8_t radio_used = 0U;
+  uint8_t link_used = 0U;
   uint8_t rx_buffer[CANSAT_PROTOCOL_MAX_PACKET];
   uint16_t rx_len = 0U;
-  if (radio_receive(&app->devices.radio,
-                    rx_buffer,
-                    (uint16_t)sizeof(rx_buffer),
-                    &rx_len) == 1)
+  while (cansat_link_receive(&app->link,
+                             rx_buffer,
+                             (uint16_t)sizeof(rx_buffer),
+                             &rx_len) == 1)
   {
     cansat_protocol_command_t command;
     if (cansat_protocol_decode_command(rx_buffer, rx_len, &command) == 0)
     {
-      radio_used = (uint8_t)handle_command(app, &command);
+      link_used = (uint8_t)handle_command(app, &command);
     }
   }
 
@@ -263,19 +344,19 @@ static void service_radio(cansat_app_t *app)
       continue;
     }
     (void)transmit_packet(app, payload, len);
-    radio_used = 1U;
+    link_used = 1U;
   }
 
   cansat_tx_packet_t packet;
   while (cansat_tx_queue_pop(&app->tx_queue, &packet) == 0)
   {
     (void)transmit_packet(app, packet.data, packet.len);
-    radio_used = 1U;
+    link_used = 1U;
   }
 
-  if (radio_used != 0U)
+  if (link_used != 0U)
   {
-    if (radio_start_receive(&app->devices.radio) != 0)
+    if (cansat_link_start_receive(&app->link) != 0)
     {
       report_runtime_failure(app, CANSAT_DEVICE_RADIO, -1);
     }
@@ -288,6 +369,7 @@ int cansat_app_init(cansat_app_t *app,
                     SPI_HandleTypeDef *spi2,
                     SPI_HandleTypeDef *spi3,
                     UART_HandleTypeDef *usart1,
+                    PCD_HandleTypeDef *usb_fs,
                     TIM_HandleTypeDef *tim2)
 {
   if (app == NULL)
@@ -313,6 +395,7 @@ int cansat_app_init(cansat_app_t *app,
                       &app->devices.sdcard,
                       (app->init_status.sdcard == 0) ? 1U : 0U);
   cansat_tx_queue_init(&app->tx_queue);
+  cansat_link_init(&app->link);
   if (app->init_status.radio == 0)
   {
     if (radio_start_receive(&app->devices.radio) != 0)
@@ -320,6 +403,14 @@ int cansat_app_init(cansat_app_t *app,
       app->init_status.radio = -1;
       init_result = -1;
     }
+  }
+  if (app->init_status.radio == 0)
+  {
+    (void)cansat_link_add_radio(&app->link, &app->devices.radio);
+  }
+  if (usb_serial_init(&app->devices.usb, usb_fs) == 0)
+  {
+    (void)cansat_link_add_usb(&app->link, &app->devices.usb);
   }
   if (init_result != 0)
   {
@@ -424,6 +515,7 @@ void cansat_app_update(cansat_app_t *app)
 
   /* Drain gas readings between frame ticks so no heater step is missed. */
   cansat_gas_update(&app->devices.gas, now_ms);
+  cansat_link_service(&app->link);
 
   if ((now_ms - app->last_sample_ms) >= CANSAT_SAMPLE_PERIOD_MS)
   {
@@ -519,5 +611,5 @@ void cansat_app_update(cansat_app_t *app)
     }
   }
 
-  service_radio(app);
+  service_link(app);
 }

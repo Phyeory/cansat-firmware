@@ -14,6 +14,11 @@ Run these checks on the bench with the parachute/fin mechanism clear and the
 GNSS antenna in sky view. `overall == 0` means every check passed; individual
 fields in `result` identify failures.
 
+The same aggregate checks are also exposed over the link: the ground-station
+`DEBUG` command runs `cansat_hardware_checks_run()` and returns one
+`[OK]`/`[FAIL]` per device in a `DEBUG` result packet (see
+[GROUND-STATION.md](GROUND-STATION.md)).
+
 | Check | What it verifies |
 |---|---|
 | `cansat_check_bmp581` | Sensor returns a reading with pressure in 100–1200 hPa and temperature in −60–100 °C. |

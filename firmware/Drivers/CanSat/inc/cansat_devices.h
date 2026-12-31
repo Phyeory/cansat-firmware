@@ -10,6 +10,7 @@
 #include "sdcard.h"
 #include "servo.h"
 #include "sht45.h"
+#include "usb_serial.h"
 
 typedef struct
 {
@@ -22,6 +23,7 @@ typedef struct
   max_m10s_t gnss;
   sdcard_t sdcard;
   radio_t radio;
+  usb_serial_t usb; /* USB CDC serial link to the ground station. */
   servo_t servo1; /* SG90 - parachute */
   servo_t servo2; /* M0090 - fins */
 } cansat_devices_t;

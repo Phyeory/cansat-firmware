@@ -99,17 +99,19 @@ profile by itself, so the SD log always carries gas readings. See
 
 Servo PWM and enable-pin control belong in a CanSat driver module. The state machine determines **when/what action** is needed; the actuator driver performs the hardware operation. Confirm the actual servo model, safe pulse widths, and mechanical limits from the hardware design before enabling flight actuation.
 
-### Radio, transmission, and Can-side reception
+### Radio, USB serial, and Can-side reception
 
 The radio hardware driver belongs in `firmware/Drivers/CanSat/`, because it controls the CanSat's UART/radio interface. Packet formatting and protocol definitions belong in the application/protocol layer, not inside a generic UART driver.
 
-Both the orchestrator and state machine need radio-related behavior, but they should not independently control the radio hardware:
+The STM32 also exposes a USB CDC-ACM virtual serial port (`usb_serial.h/.c`) on the PCD peripheral. It carries exactly the same binary protocol packets as the radio: `cansat_link` (`cansat_link.h/.c`) is the shared transmission class that fans every outbound packet out to both ready endpoints (radio and USB) and polls both for inbound commands. The application only calls `cansat_link_send()` / `cansat_link_receive()`, so telemetry, events, ACKs, DEBUG results and commands are identical over either link. `usb_serial.c` implements USB enumeration and CDC class control requests on top of `HAL_PCD` with interrupt-driven bulk endpoints; the USB low-priority IRQ calls `HAL_PCD_IRQHandler()` from `stm32g4xx_it.c`.
+
+Both the orchestrator and state machine need communication behavior, but they should not independently control the radio hardware:
 
 - `main.c` initializes and services the radio driver, handles periodic scheduling, and delivers decoded input/events to the application.
 - The state machine may request a status/event transmission, or provide a decision that affects telemetry. It should request this through an application interface rather than call low-level UART functions directly.
-- A telemetry/protocol module encodes outgoing frames and validates/decodes incoming messages. The radio driver moves bytes and reports receive data/errors.
+- A telemetry/protocol module encodes outgoing frames and validates/decodes incoming messages. The link endpoints move bytes and report receive data/errors.
 
-Use non-blocking UART reception (interrupt or DMA as appropriate) so radio traffic does not stall sensor sampling or time-critical state updates. Keep packet sequence, validity checks, and protocol versioning explicit.
+Use non-blocking reception (interrupt or DMA as appropriate) so link traffic does not stall sensor sampling or time-critical state updates. Keep packet sequence, validity checks, and protocol versioning explicit.
 
 ### Ground-station data receiving and processing
 

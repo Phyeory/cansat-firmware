@@ -32,6 +32,8 @@ int test_frame_capture_and_gnss(void);
 int test_hardware_sensor_checks(void);
 int test_hardware_sd_radio_servo(void);
 int test_servo_motion_api(void);
+int test_usb_cdc_enumerates_and_moves_bytes(void);
+int test_link_sends_same_packet_over_radio_and_usb(void);
 int test_actuator_safe_arming(void);
 int test_app_init_and_diagnostics(void);
 int test_app_actions_and_runtime_failures(void);

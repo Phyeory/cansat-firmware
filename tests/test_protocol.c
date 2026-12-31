@@ -241,5 +241,36 @@ int test_protocol_commands_and_ack(void)
                                          ack_packet, sizeof(ack_packet),
                                          &len) == -1);
   TEST_ASSERT(cansat_protocol_decode_ack(ack_packet, len, NULL) == -1);
+
+  /* DEBUG command is a one-byte command like PING. */
+  command.seq = 11U;
+  command.id = CANSAT_PROTOCOL_CMD_DEBUG;
+  TEST_ASSERT(cansat_protocol_encode_command(&command, packet,
+                                             sizeof(packet), &len) == 0);
+  TEST_ASSERT(len == 12U);
+  TEST_ASSERT(cansat_protocol_decode_command(packet, len, &decoded) == 0);
+  TEST_ASSERT(decoded.id == CANSAT_PROTOCOL_CMD_DEBUG);
+
+  /* Debug result packet: t_ms plus one OK bit per hardware device. */
+  uint8_t debug_packet[CANSAT_PROTOCOL_MAX_PACKET];
+  TEST_ASSERT(cansat_protocol_encode_debug(11U, 4321U, 0x0155U,
+                                           debug_packet,
+                                           sizeof(debug_packet), &len) == 0);
+  TEST_ASSERT(len == CANSAT_PROTOCOL_DEBUG_PACKET_LEN);
+  TEST_ASSERT(len == 17U);
+  TEST_ASSERT(debug_packet[3] == CANSAT_PROTOCOL_MSG_DEBUG);
+  cansat_protocol_debug_t decoded_debug;
+  TEST_ASSERT(cansat_protocol_decode_debug(debug_packet, len,
+                                           &decoded_debug) == 0);
+  TEST_ASSERT(decoded_debug.seq == 11U);
+  TEST_ASSERT(decoded_debug.t_ms == 4321U);
+  TEST_ASSERT(decoded_debug.ok_mask == 0x0155U);
+  TEST_ASSERT(cansat_protocol_encode_debug(11U, 4321U, 0x0155U,
+                                           NULL, sizeof(debug_packet),
+                                           &len) == -1);
+  TEST_ASSERT(cansat_protocol_decode_debug(debug_packet, len, NULL) == -1);
+  debug_packet[len - 1U] ^= 0x01U;
+  TEST_ASSERT(cansat_protocol_decode_debug(debug_packet, len,
+                                           &decoded_debug) == -1);
   return 0;
 }

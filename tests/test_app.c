@@ -118,8 +118,10 @@ static int init_app(cansat_app_t *app,
                     UART_HandleTypeDef *usart1,
                     TIM_HandleTypeDef *tim2)
 {
+  static PCD_HandleTypeDef usb_fs;
+  memset(&usb_fs, 0, sizeof(usb_fs));
   memset(app, 0, sizeof(*app));
-  return cansat_app_init(app, i2c1, spi1, spi2, spi3, usart1, tim2);
+  return cansat_app_init(app, i2c1, spi1, spi2, spi3, usart1, &usb_fs, tim2);
 }
 
 int test_app_init_and_diagnostics(void)
@@ -131,15 +133,17 @@ int test_app_init_and_diagnostics(void)
   SPI_HandleTypeDef spi3;
   UART_HandleTypeDef usart1;
   TIM_HandleTypeDef tim2;
+  PCD_HandleTypeDef usb_fs;
   memset(&i2c1, 0, sizeof(i2c1));
   memset(&spi1, 0, sizeof(spi1));
   memset(&spi2, 0, sizeof(spi2));
   memset(&spi3, 0, sizeof(spi3));
   memset(&usart1, 0, sizeof(usart1));
   memset(&tim2, 0, sizeof(tim2));
+  memset(&usb_fs, 0, sizeof(usb_fs));
 
   TEST_ASSERT(cansat_app_init(NULL, &i2c1, &spi1, &spi2, &spi3,
-                              &usart1, &tim2) == -1);
+                              &usart1, &usb_fs, &tim2) == -1);
   TEST_ASSERT(init_app(&app, &i2c1, &spi1, &spi2, &spi3,
                        &usart1, &tim2) == 0);
   TEST_ASSERT(app.init_result == 0);
@@ -285,7 +289,7 @@ int test_app_actions_and_runtime_failures(void)
   TEST_ASSERT(init_app(&app, &i2c1, &spi1, &spi2, &spi3,
                        &usart1, &tim2) == 0);
   fake_sd_write_result = -1;
-  app.init_status.radio = 1;
+  app.link.count = 0U;
   const uint8_t dummy[2] = {1U, 2U};
   for (uint16_t i = 0U; i < CANSAT_TX_QUEUE_SIZE; i++)
   {
@@ -420,8 +424,9 @@ int test_app_gas_sampling_follows_state(void)
   TEST_ASSERT(cansat_telemetry_queue_count(&app.telemetry_queue) == 0U);
 
   /* A sensor read that fails is reported as a BME688 runtime failure. With
-   * the radio marked failed the failure events stay in the queue. */
-  app.init_status.radio = 1;
+   * the link disabled the failure events stay in the queue. */
+  uint8_t saved_link_count = app.link.count;
+  app.link.count = 0U;
   fake_sensors.bme_scan_result = -1;
   fake_sensors.bme_result = -1;
 #if CANSAT_BSEC_AVAILABLE
@@ -442,7 +447,7 @@ int test_app_gas_sampling_follows_state(void)
   TEST_ASSERT(cansat_telemetry_queue_count(&app.telemetry_queue) == 0U);
   fake_sensors.bme_scan_result = 0;
   fake_sensors.bme_result = 1;
-  app.init_status.radio = 0;
+  app.link.count = saved_link_count;
 
   /* A pipeline that cannot start is a failure of the same device. */
   fake_devices_reset();
@@ -451,7 +456,7 @@ int test_app_gas_sampling_follows_state(void)
   fake_bsec.config_result = BSEC_E_CONFIG_EMPTY;
 #endif
   fake_sensors.bme_scan_start_result = -1;
-  app.init_status.radio = 1;
+  app.link.count = 0U;
   app.state_machine.state = CANSAT_STATE_DESCENT;
   fake_hal.tick = 100U;
   cansat_app_update(&app);
@@ -650,5 +655,24 @@ int test_app_protocol_commands(void)
   ack = last_ack();
   TEST_ASSERT(ack.result == CANSAT_PROTOCOL_RESULT_INVALID);
   TEST_ASSERT(app.devices.radio.power_dbm == 10U);
+
+  /* DEBUG acks immediately and then sends the per-device check result. */
+  memset(&command, 0, sizeof(command));
+  command.seq = 203U;
+  command.id = CANSAT_PROTOCOL_CMD_DEBUG;
+  run_command(&app, &command);
+  cansat_protocol_debug_t debug;
+  TEST_ASSERT(cansat_protocol_decode_debug(fake_hal.last_tx,
+                                           fake_hal.last_tx_len,
+                                           &debug) == 0);
+  TEST_ASSERT(debug.seq == 203U);
+  TEST_ASSERT(debug.t_ms == fake_hal.tick);
+  /* All fake sensors, SD, radio and servos pass; only GNSS has no fix. */
+  TEST_ASSERT((debug.ok_mask & (uint16_t)(1U << (CANSAT_DEVICE_BMP581 - 1U))) != 0U);
+  TEST_ASSERT((debug.ok_mask & (uint16_t)(1U << (CANSAT_DEVICE_BME688 - 1U))) != 0U);
+  TEST_ASSERT((debug.ok_mask & (uint16_t)(1U << (CANSAT_DEVICE_SDCARD - 1U))) != 0U);
+  TEST_ASSERT((debug.ok_mask & (uint16_t)(1U << (CANSAT_DEVICE_RADIO - 1U))) != 0U);
+  TEST_ASSERT((debug.ok_mask & (uint16_t)(1U << (CANSAT_DEVICE_SERVO1 - 1U))) != 0U);
+  TEST_ASSERT((debug.ok_mask & (uint16_t)(1U << (CANSAT_DEVICE_GNSS - 1U))) == 0U);
   return 0;
 }

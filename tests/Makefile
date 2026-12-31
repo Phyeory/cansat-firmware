@@ -44,6 +44,7 @@ TEST_SRCS := \
   test_frame.c \
   test_hardware.c \
   test_servo.c \
+  test_usb.c \
   test_app.c
 
 APP_SRCS := \
@@ -62,7 +63,9 @@ APP_SRCS := \
   $(ROOT)/firmware/Drivers/CanSat/src/max_m10s.c \
   $(ROOT)/firmware/Drivers/CanSat/src/radio.c \
   $(ROOT)/firmware/Drivers/CanSat/src/servo.c \
-  $(ROOT)/firmware/Drivers/CanSat/src/cansat_gas.c
+  $(ROOT)/firmware/Drivers/CanSat/src/cansat_gas.c \
+  $(ROOT)/firmware/Drivers/CanSat/src/cansat_link.c \
+  $(ROOT)/firmware/Drivers/CanSat/src/usb_serial.c
 
 OBJS := $(addprefix $(BUILD)/,$(notdir $(TEST_SRCS:.c=.o) $(APP_SRCS:.c=.o)))
 

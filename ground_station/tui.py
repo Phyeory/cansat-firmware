@@ -37,7 +37,7 @@ from .radio import (
 )
 from .station import GroundStation
 
-TABS = ("Flight", "Charts", "Map", "Radio", "Logs")
+TABS = ("Flight", "Charts", "Map", "Radio", "Logs", "Debug")
 MIN_COLS = 92
 MIN_ROWS = 28
 
@@ -768,6 +768,7 @@ class TuiApp:
         self.commands: list[dict[str, Any]] = []
         self.status: dict[str, Any] | None = None
         self.radio_info: dict[str, Any] | None = None
+        self.debug_info: dict[str, Any] | None = None
 
         self._last_index = 0
         self._last_event_index = 0
@@ -780,6 +781,7 @@ class TuiApp:
         self.pending_label: str | None = None
         self.log_scroll = 0
         self.last_size = (0, 0)
+        self._debug_auto_requested = False
 
         self._results: queue.Queue[tuple[str, Any, Exception | None]] = queue.Queue()
         self._tab_hits: list[tuple[int, int, int]] = []
@@ -825,6 +827,7 @@ class TuiApp:
 
         self.commands = self.station.command_history(100)
         self.radio_info = self.station.radio_status()
+        self.debug_info = self.station.debug_status()
 
     # ------------------------------------------------------------- command I/O
 
@@ -949,6 +952,24 @@ class TuiApp:
             self._dispatch("Deploy parachute", self.station.deploy_parachute)
         elif action == "deploy_fins":
             self._dispatch("Deploy fins", self.station.deploy_fins)
+        elif action == "debug":
+            self._dispatch("DEBUG", self.station.debug)
+
+    def _select_tab(self, index: int) -> None:
+        self.tab = index % len(TABS)
+        self.edit_field = None
+        if self.tab == 5:
+            self._maybe_auto_debug()
+
+    def _maybe_auto_debug(self) -> None:
+        """Run one DEBUG ping the first time the Debug tab is opened."""
+        if self._debug_auto_requested or self.busy or not self._connected():
+            return
+        latest = (self.debug_info or {}).get("latest")
+        if latest is not None:
+            return
+        self._debug_auto_requested = True
+        self._execute_action("debug")
 
     # ------------------------------------------------------------- radio form
 
@@ -1090,8 +1111,7 @@ class TuiApp:
         if my == 1:
             for x0, x1, index in self._tab_hits:
                 if x0 <= mx <= x1:
-                    self.tab = index
-                    self.edit_field = None
+                    self._select_tab(index)
                     return
         if self.tab == 0:
             for ay, ax0, ax1, action in self._action_hits:
@@ -1148,16 +1168,13 @@ class TuiApp:
             self._handle_mouse()
             return True
         if key == 9:  # Tab
-            self.tab = (self.tab + 1) % len(TABS)
-            self.edit_field = None
+            self._select_tab(self.tab + 1)
             return True
         if key == getattr(curses, "KEY_BTAB", -1):
-            self.tab = (self.tab - 1) % len(TABS)
-            self.edit_field = None
+            self._select_tab(self.tab - 1)
             return True
-        if ord("1") <= key <= ord("5"):
-            self.tab = key - ord("1")
-            self.edit_field = None
+        if ord("1") <= key <= ord("6"):
+            self._select_tab(key - ord("1"))
             return True
         if key == ord("e"):
             self._export_csv()
@@ -1184,6 +1201,9 @@ class TuiApp:
                 self.log_scroll += 1
             elif key in (curses.KEY_NPAGE, ord("]")):
                 self.log_scroll = max(0, self.log_scroll - 1)
+        elif self.tab == 5:
+            if key in (ord("r"), ord("R"), 10, 13, curses.KEY_ENTER, 32):
+                self._execute_action("debug")
         return True
 
     def _handle_edit_key(self, key: int) -> bool:
@@ -1246,8 +1266,10 @@ class TuiApp:
             self._render_map(term, theme, glyphs, top, 0, content_h, w)
         elif self.tab == 3:
             self._render_radio(term, theme, glyphs, top, 0, content_h, w)
-        else:
+        elif self.tab == 4:
             self._render_logs(term, theme, glyphs, top, 0, content_h, w)
+        else:
+            self._render_debug(term, theme, glyphs, top, 0, content_h, w)
         self._render_message_bar(term, theme, glyphs, h - 2, w)
         self._render_footer(term, theme, glyphs, h - 1, w)
         if self.modal is not None:
@@ -1981,6 +2003,67 @@ class TuiApp:
                 break
             _put(term, iy + index, ix, line, theme.style(style), limit=iw)
 
+    def _render_debug(
+        self, term: Any, theme: Theme, glyphs: Glyphs, top: int, left: int, height: int, width: int
+    ) -> None:
+        info = self.debug_info or {}
+        latest = info.get("latest")
+        right = f"{info.get('runs', 0)} runs"
+        iy, ix, ih, iw = draw_panel(
+            term, theme, glyphs, top, left, height, width, "Debug results", right=right
+        )
+        if ih < 1 or iw < 8:
+            return
+        if latest is None:
+            _put(term, iy, ix, "No debug results yet.", theme.muted, limit=iw)
+            if ih >= 2:
+                _put(
+                    term,
+                    iy + 1,
+                    ix,
+                    "Press r to ping every chip and sensor.",
+                    theme.muted,
+                    limit=iw,
+                )
+            return
+
+        all_ok = bool(latest.get("all_ok"))
+        summary = (
+            f"{glyphs.bullet if all_ok else glyphs.hollow} "
+            f"{latest.get('ok_count', 0)}/{latest.get('total', 0)} devices OK"
+        )
+        _put(term, iy, ix, summary, theme.ok if all_ok else theme.bad, limit=iw)
+        stamp = _time_of_day(latest.get("rx_time"))
+        if len(summary) + len(stamp) + 2 < iw:
+            term.addstr(iy, ix + iw - len(stamp), stamp, theme.muted)
+        if ih < 2:
+            return
+
+        devices = latest.get("devices") or []
+        cols = 2 if iw >= 36 else 1
+        slot_w = max(12, iw // cols)
+        for index, device in enumerate(devices):
+            row = iy + 1 + index // cols
+            col = index % cols
+            if row >= iy + ih:
+                break
+            ok = bool(device.get("ok"))
+            x = ix + col * slot_w
+            tag = "[OK]" if ok else "[FAIL]"
+            term.addstr(row, x, tag, theme.ok if ok else theme.bad)
+            name = str(device.get("name", "?"))
+            _put(term, row, x + len(tag) + 1, name, theme.bold if ok else theme.dim,
+                 limit=slot_w - len(tag) - 1)
+        if ih >= len(devices) // cols + 3:
+            _put(
+                term,
+                iy + len(devices) // cols + 2,
+                ix,
+                f"t = {latest.get('t_ms', 0)} ms {glyphs.dot} press r to run again",
+                theme.muted,
+                limit=iw,
+            )
+
     def _render_logs(
         self, term: Any, theme: Theme, glyphs: Glyphs, top: int, left: int, height: int, width: int
     ) -> None:
@@ -2125,12 +2208,14 @@ class TuiApp:
                 )
         elif self.tab == 4:
             hint = (
-                "1-5 tabs  PgUp/PgDn scroll  e export  x ping  a arm  d disarm  "
+                "1-6 tabs  PgUp/PgDn scroll  e export  x ping  a arm  d disarm  "
                 "p parachute  f fins  q quit  ? help"
             )
+        elif self.tab == 5:
+            hint = "1-6 tabs  r run debug ping  q quit  ? help"
         else:
             hint = (
-                "1-5 tabs  a arm  d disarm  p parachute  f fins  x ping  "
+                "1-6 tabs  a arm  d disarm  p parachute  f fins  x ping  "
                 "e export  q quit  ? help"
             )
         term.addstr(row, 0, hint[: max(0, w - 1)], theme.muted)
@@ -2142,7 +2227,7 @@ class TuiApp:
             lines = [
                 ("CELESTIUM GROUND STATION - HELP", "accent"),
                 ("", "normal"),
-                ("Tabs: 1 Flight  2 Charts  3 Map  4 Radio  5 Logs", "bold"),
+                ("Tabs: 1 Flight  2 Charts  3 Map  4 Radio  5 Logs  6 Debug", "bold"),
                 ("      Tab / Shift-Tab cycle; click tabs with the mouse", "muted"),
                 ("", "normal"),
                 ("Global: q quit   ? help   e export CSV   x ping handshake", "normal"),
@@ -2150,6 +2235,7 @@ class TuiApp:
                 ("Radio:  Up/Down select   Left/Right adjust", "normal"),
                 ("        Enter edit a number or activate a button", "normal"),
                 ("        s apply   r defaults", "normal"),
+                ("Debug:  r (or Enter) ping every chip and sensor, show [OK]/[FAIL]", "normal"),
                 ("Editing: type value, Enter confirm, Esc cancel, Backspace delete", "muted"),
                 ("Logs:   PgUp / PgDn (or [ / ]) scroll", "normal"),
                 ("", "normal"),

@@ -58,7 +58,7 @@
 /* External variables --------------------------------------------------------*/
 
 /* USER CODE BEGIN EV */
-
+extern PCD_HandleTypeDef hpcd_USB_FS;
 /* USER CODE END EV */
 
 /******************************************************************************/
@@ -203,5 +203,10 @@ void SysTick_Handler(void)
 void USART1_IRQHandler(void)
 {
   max_m10s_irq_handler();
+}
+
+void USB_LP_IRQHandler(void)
+{
+  HAL_PCD_IRQHandler(&hpcd_USB_FS);
 }
 /* USER CODE END 1 */

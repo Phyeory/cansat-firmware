@@ -3,7 +3,7 @@
 `ground_station/` is the host-side receiver, decoder, terminal UI and remote
 control application for the Celestium CanSat. It needs only the Python 3
 standard library (`curses`); `pyserial` is required only when using a serial
-LoRa receiver. The package mirrors the firmware protocol in
+LoRa receiver or the CanSat USB CDC port. The package mirrors the firmware protocol in
 `firmware/App/Telemetry/{inc,src}/cansat_protocol.{h,c}` and the radio rules
 in `firmware/Drivers/CanSat/{inc,src}/radio.{h,c}`.
 
@@ -16,6 +16,10 @@ python3 -m ground_station --sim
 # Serial-attached LoRa receiver: explicit port, or auto-detect the first port
 python3 -m ground_station /dev/ttyUSB0
 python3 -m ground_station
+
+# Wired USB link straight to the CanSat's USB CDC serial port
+python3 -m ground_station --usb /dev/ttyACM0
+python3 -m ground_station --usb
 
 # Other options
 python3 -m ground_station --list-ports
@@ -36,11 +40,15 @@ LANDING flight with the HP-354 heater profile, optional packet loss
 (`loss_every`), and firmware-compatible command/ACK semantics. It is also
 driven manually with `SimulatedTransport` in tests.
 
-Without `--sim`, `SerialTransport` reads through the serial port and
-auto-reconnects every 2 s. If `PORT` is omitted, the first detected serial
-port is used. Framing is auto-detected: outgoing commands are sent as raw
-binary until hex-framed input is seen, then as newline-terminated hex lines
-(`hex_framing=True`/`False` can still force a mode programmatically).
+Without `--sim`, one `SerialTransport` class carries the protocol over either
+link (`link="radio"` or `link="usb"`). It reads through the serial port and
+auto-reconnects every 2 s. If `PORT` is omitted, a matching detected serial
+port is used. For a LoRa receiver bridge, framing is auto-detected: outgoing
+commands are sent as raw binary until hex-framed input is seen, then as
+newline-terminated hex lines (`hex_framing=True`/`False` can still force a
+mode programmatically). For `--usb`, the CanSat's USB CDC virtual serial port
+carries the same binary protocol packets directly; framing is always raw
+binary and the baud rate is ignored.
 `StreamDecoder` accepts a mix of:
 
 - raw binary protocol packets (`43 53 ...`, validated by CRC, with resync on
@@ -63,7 +71,7 @@ Charts use braille dots for high resolution on Unicode terminals and `*`
 markers in ASCII mode.
 
 A status header always shows link state, handshake result/latency, last-RX
-age, packet loss, RSSI/SNR and the CSV filename. Five tabs cover all station
+age, packet loss, RSSI/SNR and the CSV filename. Six tabs cover all station
 features:
 
 | Tab | Contents |
@@ -73,12 +81,13 @@ features:
 | `3 Map` | Auto-fitting north-up GNSS track from the latest 5,000 fixes, start/now markers, scale bar, span and distance from start |
 | `4 Radio` | Editable radio settings (frequency, power, bandwidth, spreading factor, coding rate, sync word, CRC) with live airtime, duty-cycle, UK-legality badge and error list; current CanSat/receiver settings |
 | `5 Logs` | Telemetry event log and command history (newest first, scrolling) |
+| `6 Debug` | Results of the hardware ping: one `[OK]`/`[FAIL]` per chip/sensor, SD card, radio and servo |
 
 ### Keys
 
 | Key | Action |
 |---|---|
-| `1`–`5`, `Tab` / `Shift-Tab` | Switch tabs (tabs are also mouse-clickable) |
+| `1`–`6`, `Tab` / `Shift-Tab` | Switch tabs (tabs are also mouse-clickable) |
 | `q` | Quit (CSV is saved) |
 | `?` / `F1` | Help overlay |
 | `e` | Export CSV now |
@@ -87,6 +96,7 @@ features:
 | `d` | Disarm |
 | `p` | Deploy parachute (confirmation dialog; requires armed) |
 | `f` | Deploy fins (confirmation dialog; requires armed) |
+| `r` | Debug tab: run a hardware ping (`Enter`/`Space` also run it) |
 | `↑`/`↓` (or `k`/`j`) | Radio tab: select a field or button |
 | `←`/`→` (or `h`/`l`) | Radio tab: adjust the selected value |
 | `Enter` / `Space` | Radio tab: edit a numeric field, toggle a choice, or activate the selected button |
@@ -111,13 +121,14 @@ magic "CS" (2) | version 1 (1) | type (1) | seq u32 (4) | payload_len u8 (1)
 
 CRC is CRC-16/CCITT-FALSE (`0x1021`, init `0xFFFF`) over the 9-byte header and
 payload (`crc16("123456789") = 0x29B1`). Maximum packet size is 255 bytes.
-Message types: `TELEMETRY=1`, `COMMAND=2`, `ACK=3`.
+Message types: `TELEMETRY=1`, `COMMAND=2`, `ACK=3`, `DEBUG=4`.
 
 | Packet | Payload length | Total length |
 |---|---:|---:|
 | Telemetry | 69 | 80 |
 | ACK | 20 | 31 |
-| Command `PING`/`DEPLOY_PARACHUTE`/`DEPLOY_FINS` | 1 | 12 |
+| DEBUG result | 6 | 17 |
+| Command `PING`/`DEBUG`/`DEPLOY_PARACHUTE`/`DEPLOY_FINS` | 1 | 12 |
 | Command `SET_ARMED` | 2 | 13 |
 | Command `SET_RADIO` | 13 | 24 |
 
@@ -154,9 +165,10 @@ The Python `Telemetry` codec clamps overflow and encodes NaN as zero.
 ### Commands
 
 Command payloads start with the command ID:
-`PING=1`, `SET_ARMED=2`, `DEPLOY_PARACHUTE=3`, `DEPLOY_FINS=4`, `SET_RADIO=5`.
+`PING=1`, `SET_ARMED=2`, `DEPLOY_PARACHUTE=3`, `DEPLOY_FINS=4`,
+`SET_RADIO=5`, `DEBUG=6`.
 
-- `PING`, `DEPLOY_PARACHUTE`, `DEPLOY_FINS`: one byte (ID).
+- `PING`, `DEBUG`, `DEPLOY_PARACHUTE`, `DEPLOY_FINS`: one byte (ID).
 - `SET_ARMED`: `ID (1) | armed (u8, 0/1)`.
 - `SET_RADIO`: `ID (1) | frequency_hz (u32) | power_dbm (u8) |
   bandwidth_khz (u16) | spreading_factor (u8) | coding_rate_num (u8) |
@@ -179,6 +191,21 @@ acked_cmd u8 | result u8 | state u8 | flags u8
 Result codes: `OK=0`, `FAILED=1`, `INVALID=2`, `UNARMED=3`, `REJECTED=4`.
 The ACK reports the CanSat's current state/flags and active radio settings;
 `DEPLOY_*` while disarmed returns `UNARMED`.
+
+### DEBUG result payload (6 bytes)
+
+A `DEBUG` command is ACKed immediately, then the firmware runs the hardware
+checks from [HARDWARE-CHECKS.md](HARDWARE-CHECKS.md) and sends a `DEBUG`
+message with the same sequence number:
+
+| Offset | Field | Type | Meaning |
+|---:|---|---|---|
+| 0 | `t_ms` | u32 | CanSat uptime when the checks ran |
+| 4 | `ok_mask` | u16 | bit `(device_id - 1)` set when that device passed |
+
+The bit numbering matches the diagnostic device IDs: 1 BME688, 2 BMP581,
+3 LSM6DSV, 4 MLX90395, 5 SHT45, 6 GNSS, 7 SDCARD, 8 RADIO, 9 SERVO1,
+10 SERVO2. The Debug tab shows each as `[OK]` or `[FAIL]`.
 
 ### Telemetry events
 
@@ -235,6 +262,10 @@ marks UK legality before sending; Apply is refused while errors are shown.
   acc_x, acc_y, acc_z, gyr_x, gyr_y, gyr_z, lat, lon, gps_alt_m, sats,
   mag_x, mag_y, mag_z, gas_heater_step, gas_heater_temp_c, state, flags,
   valid_mask, rx_time, rx_unix`.
+- The Debug tab reuses the same command/ack/decoder pipeline: opening it once
+  with no result sends `DEBUG`; `r` runs it again. The latest result is kept
+  in `GroundStation.debug_status()` and rendered as `[OK]`/`[FAIL]` per
+  device.
 
 ## Tests
 

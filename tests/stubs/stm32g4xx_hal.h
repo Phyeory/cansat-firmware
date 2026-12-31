@@ -44,6 +44,16 @@ typedef struct
 
 typedef struct
 {
+  uint32_t Setup[12];
+} PCD_HandleTypeDef;
+
+#define EP_TYPE_CTRL 0U
+#define EP_TYPE_BULK 2U
+#define EP_TYPE_INTR 3U
+#define PCD_SNG_BUF  0U
+
+typedef struct
+{
   uint32_t ISR;
   uint32_t ICR;
   uint32_t RDR;
@@ -101,6 +111,31 @@ HAL_StatusTypeDef HAL_TIM_PWM_Start(TIM_HandleTypeDef *htim, uint32_t channel);
 HAL_StatusTypeDef HAL_TIM_PWM_Stop(TIM_HandleTypeDef *htim, uint32_t channel);
 void HAL_NVIC_SetPriority(int irqn, uint32_t priority, uint32_t subpriority);
 void HAL_NVIC_EnableIRQ(int irqn);
+HAL_StatusTypeDef HAL_PCD_Start(PCD_HandleTypeDef *hpcd);
+HAL_StatusTypeDef HAL_PCDEx_PMAConfig(PCD_HandleTypeDef *hpcd,
+                                       uint16_t ep_addr,
+                                       uint16_t ep_kind,
+                                       uint32_t pmaadress);
+HAL_StatusTypeDef HAL_PCD_EP_Open(PCD_HandleTypeDef *hpcd,
+                                   uint8_t ep_addr,
+                                   uint16_t ep_mps,
+                                   uint8_t ep_type);
+HAL_StatusTypeDef HAL_PCD_EP_Receive(PCD_HandleTypeDef *hpcd,
+                                      uint8_t ep_addr,
+                                      uint8_t *pBuf,
+                                      uint32_t len);
+HAL_StatusTypeDef HAL_PCD_EP_Transmit(PCD_HandleTypeDef *hpcd,
+                                       uint8_t ep_addr,
+                                       uint8_t *pBuf,
+                                       uint32_t len);
+HAL_StatusTypeDef HAL_PCD_EP_SetStall(PCD_HandleTypeDef *hpcd, uint8_t ep_addr);
+HAL_StatusTypeDef HAL_PCD_EP_ClrStall(PCD_HandleTypeDef *hpcd, uint8_t ep_addr);
+HAL_StatusTypeDef HAL_PCD_SetAddress(PCD_HandleTypeDef *hpcd, uint8_t address);
+uint32_t HAL_PCD_EP_GetRxCount(PCD_HandleTypeDef const *hpcd, uint8_t ep_addr);
+void HAL_PCD_SetupStageCallback(PCD_HandleTypeDef *hpcd);
+void HAL_PCD_ResetCallback(PCD_HandleTypeDef *hpcd);
+void HAL_PCD_DataInStageCallback(PCD_HandleTypeDef *hpcd, uint8_t epnum);
+void HAL_PCD_DataOutStageCallback(PCD_HandleTypeDef *hpcd, uint8_t epnum);
 
 #define __HAL_TIM_SET_COMPARE(htim, channel, value) \
   do { (htim)->compare[(channel)] = (uint32_t)(value); } while (0)

@@ -13,6 +13,7 @@ from typing import Any, Callable
 
 from . import protocol
 from .protocol import (
+    CMD_DEBUG,
     CMD_DEPLOY_FINS,
     CMD_DEPLOY_PARACHUTE,
     CMD_PING,
@@ -26,6 +27,7 @@ from .protocol import (
     VERSION,
     Ack,
     Command,
+    DebugResult,
     ProtocolError,
     Telemetry,
     TelemetryEvent,
@@ -215,6 +217,8 @@ class GroundStation:
         self._out_of_order = 0
         self._events: list[dict[str, Any]] = []
         self._events_count = 0
+        self._debug_result: dict[str, Any] | None = None
+        self._debug_runs = 0
         self._invalid_packets = 0
         self._acks_received = 0
         self._unmatched_acks = 0
@@ -532,6 +536,10 @@ class GroundStation:
         with self._lock:
             return self._cansat_radio
 
+    def debug(self, timeout: float | None = None) -> CommandOutcome:
+        """Ask the CanSat to ping every chip/sensor and return its results."""
+        return self.send_command(CMD_DEBUG, timeout=timeout)
+
     # ------------------------------------------------------------------ inbound
 
     def handle_payload(self, payload: bytes, meta: dict[str, Any] | None = None) -> str | None:
@@ -550,6 +558,8 @@ class GroundStation:
             self._handle_ack(obj, now, wall_now, meta)
         elif kind == "event":
             self._handle_event(obj, now, wall_now, meta)
+        elif kind == "debug":
+            self._handle_debug(obj, now, wall_now, meta)
         return kind
 
     def _apply_meta_locked(self, meta: dict[str, Any]) -> None:
@@ -654,6 +664,20 @@ class GroundStation:
             if len(self._events) > self._max_events:
                 del self._events[: len(self._events) - self._max_events]
 
+    def _handle_debug(
+        self, result: DebugResult, now: float, wall_now: float, meta: dict[str, Any]
+    ) -> None:
+        with self._lock:
+            self._last_rx_mono = now
+            self._last_rx_wall = wall_now
+            self._apply_meta_locked(meta)
+            row = result.to_dict()
+            row["index"] = self._debug_runs
+            row["rx_time"] = _iso(wall_now)
+            row["rx_unix"] = wall_now
+            self._debug_runs += 1
+            self._debug_result = row
+
     # ------------------------------------------------------------------ queries
 
     def telemetry_since(self, since: int = 0, limit: int = 5000) -> dict[str, Any]:
@@ -693,6 +717,15 @@ class GroundStation:
     def command_history(self, limit: int = 50) -> list[dict[str, Any]]:
         with self._lock:
             return [item.to_dict() for item in self._commands[-limit:]]
+
+    def debug_status(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "runs": self._debug_runs,
+                "latest": dict(self._debug_result)
+                if self._debug_result is not None
+                else None,
+            }
 
     def _radio_status_locked(self) -> dict[str, Any]:
         return {

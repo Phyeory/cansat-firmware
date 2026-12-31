@@ -491,7 +491,8 @@ void HAL_PCD_MspInit(PCD_HandleTypeDef* hpcd)
     /* Peripheral clock enable */
     __HAL_RCC_USB_CLK_ENABLE();
     /* USER CODE BEGIN USB_MspInit 1 */
-
+    HAL_NVIC_SetPriority(USB_LP_IRQn, 5U, 0U);
+    HAL_NVIC_EnableIRQ(USB_LP_IRQn);
     /* USER CODE END USB_MspInit 1 */
 
   }

@@ -18,17 +18,21 @@
 #define CANSAT_PROTOCOL_TELEMETRY_PAYLOAD    69U
 #define CANSAT_PROTOCOL_ACK_PAYLOAD          20U
 #define CANSAT_PROTOCOL_COMMAND_MAX_PAYLOAD  13U
+#define CANSAT_PROTOCOL_DEBUG_PAYLOAD        6U
 
 #define CANSAT_PROTOCOL_TELEMETRY_PACKET_LEN \
   (CANSAT_PROTOCOL_HEADER_SIZE + CANSAT_PROTOCOL_TELEMETRY_PAYLOAD + CANSAT_PROTOCOL_CRC_SIZE)
 #define CANSAT_PROTOCOL_ACK_PACKET_LEN \
   (CANSAT_PROTOCOL_HEADER_SIZE + CANSAT_PROTOCOL_ACK_PAYLOAD + CANSAT_PROTOCOL_CRC_SIZE)
+#define CANSAT_PROTOCOL_DEBUG_PACKET_LEN \
+  (CANSAT_PROTOCOL_HEADER_SIZE + CANSAT_PROTOCOL_DEBUG_PAYLOAD + CANSAT_PROTOCOL_CRC_SIZE)
 
 typedef enum
 {
   CANSAT_PROTOCOL_MSG_TELEMETRY = 1U,
   CANSAT_PROTOCOL_MSG_COMMAND = 2U,
-  CANSAT_PROTOCOL_MSG_ACK = 3U
+  CANSAT_PROTOCOL_MSG_ACK = 3U,
+  CANSAT_PROTOCOL_MSG_DEBUG = 4U
 } cansat_protocol_msg_type_t;
 
 typedef enum
@@ -37,7 +41,8 @@ typedef enum
   CANSAT_PROTOCOL_CMD_SET_ARMED = 2U,
   CANSAT_PROTOCOL_CMD_DEPLOY_PARACHUTE = 3U,
   CANSAT_PROTOCOL_CMD_DEPLOY_FINS = 4U,
-  CANSAT_PROTOCOL_CMD_SET_RADIO = 5U
+  CANSAT_PROTOCOL_CMD_SET_RADIO = 5U,
+  CANSAT_PROTOCOL_CMD_DEBUG = 6U
 } cansat_protocol_command_id_t;
 
 typedef enum
@@ -112,6 +117,13 @@ typedef struct
   uint16_t gas_heater_temp_c;
 } cansat_protocol_telemetry_t;
 
+typedef struct
+{
+  uint32_t seq;
+  uint32_t t_ms;
+  uint16_t ok_mask;
+} cansat_protocol_debug_t;
+
 uint16_t cansat_protocol_crc16(const uint8_t *data, uint16_t len);
 
 int cansat_protocol_encode_telemetry(const cansat_frame_t *frame,
@@ -146,3 +158,12 @@ int cansat_protocol_encode_ack(uint32_t seq,
 int cansat_protocol_decode_ack(const uint8_t *data,
                                uint16_t len,
                                cansat_protocol_ack_t *ack);
+int cansat_protocol_encode_debug(uint32_t seq,
+                                 uint32_t timestamp_ms,
+                                 uint16_t ok_mask,
+                                 uint8_t *out,
+                                 uint16_t out_size,
+                                 uint16_t *written);
+int cansat_protocol_decode_debug(const uint8_t *data,
+                                 uint16_t len,
+                                 cansat_protocol_debug_t *debug);

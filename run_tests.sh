@@ -57,10 +57,12 @@ if [ -n "$ARM_CC" ]; then
     firmware/Drivers/CanSat/src/cansat_devices.c
     firmware/Drivers/CanSat/src/cansat_gas.c
     firmware/Drivers/CanSat/src/cansat_ground_cal.c
+    firmware/Drivers/CanSat/src/cansat_link.c
     firmware/Drivers/CanSat/src/max_m10s.c
     firmware/Drivers/CanSat/src/radio.c
     firmware/Drivers/CanSat/src/sdcard.c
     firmware/Drivers/CanSat/src/servo.c
+    firmware/Drivers/CanSat/src/usb_serial.c
   )
   "$ARM_CC" -std=c11 -DSTM32G491xx -DUSE_HAL_DRIVER -fsyntax-only \
     -Ifirmware/Core/Inc \

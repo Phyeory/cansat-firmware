@@ -335,6 +335,7 @@ int cansat_protocol_encode_command(const cansat_protocol_command_t *command,
   case CANSAT_PROTOCOL_CMD_PING:
   case CANSAT_PROTOCOL_CMD_DEPLOY_PARACHUTE:
   case CANSAT_PROTOCOL_CMD_DEPLOY_FINS:
+  case CANSAT_PROTOCOL_CMD_DEBUG:
     plen = 1U;
     break;
   case CANSAT_PROTOCOL_CMD_SET_ARMED:
@@ -388,6 +389,7 @@ int cansat_protocol_decode_command(const uint8_t *data,
   case CANSAT_PROTOCOL_CMD_PING:
   case CANSAT_PROTOCOL_CMD_DEPLOY_PARACHUTE:
   case CANSAT_PROTOCOL_CMD_DEPLOY_FINS:
+  case CANSAT_PROTOCOL_CMD_DEBUG:
     if (plen != 1U)
     {
       return -1;
@@ -489,5 +491,51 @@ int cansat_protocol_decode_ack(const uint8_t *data,
   ack->radio.sync_word = p[14];
   ack->radio.crc_on = p[15];
   ack->t_ms = get_u32(&p[16]);
+  return 0;
+}
+
+int cansat_protocol_encode_debug(uint32_t seq,
+                                 uint32_t timestamp_ms,
+                                 uint16_t ok_mask,
+                                 uint8_t *out,
+                                 uint16_t out_size,
+                                 uint16_t *written)
+{
+  uint8_t p[CANSAT_PROTOCOL_DEBUG_PAYLOAD];
+
+  if ((out == NULL) || (written == NULL))
+  {
+    return -1;
+  }
+  memset(p, 0, sizeof(p));
+  put_u32(&p[0], timestamp_ms);
+  put_u16(&p[4], ok_mask);
+
+  return encode_packet(CANSAT_PROTOCOL_MSG_DEBUG,
+                       seq,
+                       p,
+                       (uint8_t)CANSAT_PROTOCOL_DEBUG_PAYLOAD,
+                       out,
+                       out_size,
+                       written);
+}
+
+int cansat_protocol_decode_debug(const uint8_t *data,
+                                 uint16_t len,
+                                 cansat_protocol_debug_t *debug)
+{
+  const uint8_t *p = NULL;
+  uint8_t plen = 0U;
+
+  if ((debug == NULL) ||
+      (decode_packet(data, len, CANSAT_PROTOCOL_MSG_DEBUG, &p, &plen) != 0) ||
+      (plen != CANSAT_PROTOCOL_DEBUG_PAYLOAD))
+  {
+    return -1;
+  }
+  memset(debug, 0, sizeof(*debug));
+  debug->seq = get_u32(&data[4]);
+  debug->t_ms = get_u32(&p[0]);
+  debug->ok_mask = get_u16(&p[4]);
   return 0;
 }

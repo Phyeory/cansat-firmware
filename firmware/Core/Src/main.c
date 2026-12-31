@@ -118,6 +118,7 @@ int main(void)
                                         &hspi2,
                                         &hspi3,
                                         &huart1,
+                                        &hpcd_USB_FS,
                                         &htim2);
   if (app_init_result != 0)
   {

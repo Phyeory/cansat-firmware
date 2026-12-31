@@ -1215,6 +1215,12 @@
         <name>$PROJ_DIR$/../Drivers/CanSat/src/servo.c</name>
       </file>
       <file>
+        <name>$PROJ_DIR$/../Drivers/CanSat/src/cansat_link.c</name>
+      </file>
+      <file>
+        <name>$PROJ_DIR$/../Drivers/CanSat/src/usb_serial.c</name>
+      </file>
+      <file>
         <name>$PROJ_DIR$/../Drivers/CanSat/third_party/bme68x/bme68x.c</name>
       </file>
     </group>

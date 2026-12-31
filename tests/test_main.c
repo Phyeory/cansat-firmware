@@ -40,6 +40,8 @@ static const test_case_t tests[] = {
     {"hardware_sensor_checks", test_hardware_sensor_checks},
     {"hardware_sd_radio_servo", test_hardware_sd_radio_servo},
     {"servo_motion_api", test_servo_motion_api},
+    {"usb_cdc_enumerates_and_moves_bytes", test_usb_cdc_enumerates_and_moves_bytes},
+    {"link_sends_same_packet_over_radio_and_usb", test_link_sends_same_packet_over_radio_and_usb},
     {"actuator_safe_arming", test_actuator_safe_arming},
     {"app_init_and_diagnostics", test_app_init_and_diagnostics},
     {"app_actions_and_runtime_failures", test_app_actions_and_runtime_failures},

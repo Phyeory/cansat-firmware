@@ -7,8 +7,9 @@ Flight and ground software for the Brighton College **Celestium** CanSat
 CubeMX configuration (`CansatMX.ioc`), HAL/CMSIS drivers, and project code
 under `firmware/App/` and `firmware/Drivers/CanSat/` — sensor drivers
 (BMP581, BME688, LSM6DSV, MLX90395, SHT45, MAX-M10S), flight state machine
-and actuator control, SD logging, the binary telemetry/command protocol and
-SX127x LoRa radio driver with UK 433 MHz validation. Host tests run with
+and actuator control, SD logging, the binary telemetry/command protocol,
+shared radio/USB link abstraction and SX127x LoRa plus USB CDC serial drivers
+with UK 433 MHz validation. Host tests run with
 `./run_tests.sh`; architecture notes are in
 [`docs/FIRMWARE-ARCHITECTURE.md`](docs/FIRMWARE-ARCHITECTURE.md). All
 `nCS`/`nRST` pins are active-LOW (idle `GPIO_PIN_SET`, pull-up; SD

@@ -231,3 +231,94 @@ void HAL_NVIC_EnableIRQ(int irqn)
 void HAL_Init(void)
 {
 }
+
+HAL_StatusTypeDef HAL_PCD_Start(PCD_HandleTypeDef *hpcd)
+{
+  (void)hpcd;
+  fake_hal.pcd_start_calls++;
+  return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_PCDEx_PMAConfig(PCD_HandleTypeDef *hpcd,
+                                       uint16_t ep_addr,
+                                       uint16_t ep_kind,
+                                       uint32_t pmaadress)
+{
+  (void)hpcd;
+  (void)ep_addr;
+  (void)ep_kind;
+  (void)pmaadress;
+  fake_hal.pcd_pma_calls++;
+  return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_PCD_EP_Open(PCD_HandleTypeDef *hpcd,
+                                   uint8_t ep_addr,
+                                   uint16_t ep_mps,
+                                   uint8_t ep_type)
+{
+  (void)hpcd;
+  (void)ep_addr;
+  (void)ep_mps;
+  (void)ep_type;
+  fake_hal.pcd_open_calls++;
+  return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_PCD_EP_Receive(PCD_HandleTypeDef *hpcd,
+                                      uint8_t ep_addr,
+                                      uint8_t *pBuf,
+                                      uint32_t len)
+{
+  (void)hpcd;
+  fake_hal.pcd_rx_calls++;
+  fake_hal.pcd_last_rx_ep = ep_addr;
+  fake_hal.pcd_last_rx_buffer = pBuf;
+  fake_hal.pcd_last_rx_len = (uint16_t)len;
+  return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_PCD_EP_Transmit(PCD_HandleTypeDef *hpcd,
+                                       uint8_t ep_addr,
+                                       uint8_t *pBuf,
+                                       uint32_t len)
+{
+  (void)hpcd;
+  fake_hal.pcd_tx_calls++;
+  fake_hal.pcd_last_tx_ep = ep_addr;
+  if ((pBuf != NULL) && (len <= sizeof(fake_hal.pcd_last_tx)))
+  {
+    memcpy(fake_hal.pcd_last_tx, pBuf, len);
+  }
+  fake_hal.pcd_last_tx_len = (uint16_t)len;
+  return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_PCD_EP_SetStall(PCD_HandleTypeDef *hpcd, uint8_t ep_addr)
+{
+  (void)hpcd;
+  (void)ep_addr;
+  fake_hal.pcd_stall_calls++;
+  return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_PCD_EP_ClrStall(PCD_HandleTypeDef *hpcd, uint8_t ep_addr)
+{
+  (void)hpcd;
+  (void)ep_addr;
+  return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_PCD_SetAddress(PCD_HandleTypeDef *hpcd, uint8_t address)
+{
+  (void)hpcd;
+  fake_hal.pcd_address = address;
+  return HAL_OK;
+}
+
+uint32_t HAL_PCD_EP_GetRxCount(PCD_HandleTypeDef const *hpcd, uint8_t ep_addr)
+{
+  (void)hpcd;
+  (void)ep_addr;
+  return fake_hal.pcd_rx_count;
+}
