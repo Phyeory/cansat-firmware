@@ -867,7 +867,7 @@ def test_tui_renders_all_tabs_and_fallbacks():
         app.render(term)
         text = term.text()
         for expected in (
-            "CELESTIUM CANSAT",
+            "ATRATUS AEROSPACE CANSAT",
             "CONNECTED",
             "1 Flight",
             "5 Logs",

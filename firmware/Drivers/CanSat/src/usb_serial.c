@@ -80,7 +80,7 @@ static const uint8_t configuration_descriptor[] = {
 
 static const char *const string_descriptors[] = {
     "", /* index 0 is the language descriptor */
-    "Celestium",
+    "Atratus Aerospace",
     "CanSat",
     "0001"
 };

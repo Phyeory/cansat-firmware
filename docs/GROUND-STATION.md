@@ -1,7 +1,7 @@
 # Ground station
 
 `ground_station/` is the host-side receiver, decoder, terminal UI and remote
-control application for the Celestium CanSat. It needs only the Python 3
+control application for the Atratus Aerospace CanSat. It needs only the Python 3
 standard library (`curses`); `pyserial` is required only when using a serial
 LoRa receiver or the CanSat USB CDC port. The package mirrors the firmware protocol in
 `firmware/App/Telemetry/{inc,src}/cansat_protocol.{h,c}` and the radio rules

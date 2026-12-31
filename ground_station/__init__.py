@@ -1,4 +1,4 @@
-"""Celestium CanSat ground station package."""
+"""Atratus Aerospace CanSat ground station package."""
 
 from .radio import DEFAULT_RADIO, RadioSettings
 from .receiver import ReceivedPayload, SerialTransport, StreamDecoder

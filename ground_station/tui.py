@@ -1,4 +1,4 @@
-"""Full-screen terminal UI for the Celestium CanSat ground station.
+"""Full-screen terminal UI for the Atratus Aerospace CanSat ground station.
 
 Standard-library :mod:`curses` only. The layout uses Unicode box drawing and
 braille-resolution charts when the terminal supports UTF-8, and falls back to
@@ -1277,7 +1277,7 @@ class TuiApp:
 
     def _render_too_small(self, term: Any, theme: Theme, glyphs: Glyphs, w: int, h: int) -> None:
         lines = [
-            "CELESTIUM CANSAT - Ground Station",
+            "ATRATUS AEROSPACE CANSAT - Ground Station",
             "",
             "Terminal too small",
             f"Need at least {MIN_COLS} x {MIN_ROWS}, current {w} x {h}",
@@ -1292,7 +1292,7 @@ class TuiApp:
 
     def _render_header(self, term: Any, theme: Theme, glyphs: Glyphs, w: int) -> None:
         term.addstr(0, 0, " " * w, theme.header)
-        brand = "CELESTIUM CANSAT"
+        brand = "ATRATUS AEROSPACE CANSAT"
         term.addstr(0, 1, brand, theme.header)
         x = 1 + len(brand) + 2
         status = self.status or {}
@@ -2225,7 +2225,7 @@ class TuiApp:
             return
         if self.modal[0] == "help":
             lines = [
-                ("CELESTIUM GROUND STATION - HELP", "accent"),
+                ("ATRATUS AEROSPACE GROUND STATION - HELP", "accent"),
                 ("", "normal"),
                 ("Tabs: 1 Flight  2 Charts  3 Map  4 Radio  5 Logs  6 Debug", "bold"),
                 ("      Tab / Shift-Tab cycle; click tabs with the mouse", "muted"),

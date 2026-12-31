@@ -1,6 +1,6 @@
-# Celestium CanSat — firmware, ground station and offline data processing
+# Atratus Aerospace CanSat — firmware, ground station and offline data processing
 
-Flight and ground software for the Brighton College **Celestium** CanSat
+Flight and ground software for the Brighton College **Atratus Aerospace** CanSat
 (UK CanSat 2026-27), plus post-flight analysis of recorded sensor logs.
 
 **Firmware:** the STM32G491CCT6 custom PCB project lives under `firmware/`:

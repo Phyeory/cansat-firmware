@@ -17,7 +17,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m ground_station",
         description=(
-            "Celestium CanSat ground station: receives binary telemetry from a "
+            "Atratus Aerospace CanSat ground station: receives binary telemetry from a "
             "serial LoRa receiver, a direct USB CDC serial link or the built-in "
             "simulator and runs a full-screen terminal UI with live plots, GNSS "
             "tracking, remote control and UK-legal radio settings."

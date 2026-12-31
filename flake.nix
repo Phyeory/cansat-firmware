@@ -1,5 +1,5 @@
 {
-  description = "Celestium CanSat — firmware, ML training, analysis, ground station (per-component Nix dev shells + sandboxed checks; pinned to original versions)";
+  description = "Atratus Aerospace CanSat — firmware, ML training, analysis, ground station (per-component Nix dev shells + sandboxed checks; pinned to original versions)";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
